@@ -88,55 +88,6 @@ function targetName(t){
 /* ─────────────────────────────────────
    PAGES HTML
 ───────────────────────────────────── */
-function pgSounds(){
-  var tracks=[['rain','🌧️','مطر'],['ocean','🌊','بحر'],['forest','🌿','غابة'],['fire','🔥','نار'],['wind','🍃','ريح'],['night','🌙','ليل'],['white','〰️','أبيض'],['brown','🟤','بني'],['lofi','🎸','لوفي']];
-  var rows=tracks.map(function(t){
-    return '<div class="srow" id="sr_'+t[0]+'">'
-      +'<span class="sicon">'+t[1]+'</span>'
-      +'<span class="sname">'+t[2]+'</span>'
-      +'<input type="range" min="0" max="1" step="0.01" value="0" data-tid="'+t[0]+'" class="svol">'
-      +'<div class="bars" id="sb_'+t[0]+'" style="display:none"><span></span><span></span><span></span><span></span></div>'
-      +'</div>';
-  }).join('');
-  return '<div class="card">'
-    +'<span class="lbl">خلّاط الأصوات</span>'
-    +'<div style="display:flex;align-items:center;gap:.6rem;padding:.5rem .7rem;background:var(--surface2);border-radius:.7rem;margin-bottom:.8rem">'
-    +'<span>🔊</span><input type="range" min="0" max="1" step="0.01" value="0.7" id="mastervol" style="flex:1">'
-    +'<span style="font-size:.75rem;color:var(--dim)">رئيسي</span>'
-    +'</div>'
-    +'<p style="font-size:.78rem;color:var(--dim);text-align:center;margin-bottom:.6rem">اسحب المؤشر لتشغيل وضبط كل صوت</p>'
-    +rows
-    +'<button class="btn btn-s" id="stopall" style="width:100%;margin-top:.7rem">⏹ إيقاف الكل</button>'
-    +'</div>';
-}
-
-function pgSleep(){
-  var stories=[['ocean','🌊','أمواج هادئة','استمع لنبض البحر… موجة تأتي وتذهب… جسمك يثقل…'],['forest','🌲','غابة ساحرة','أنت في غابة هادئة… صوت الريح بين الأشجار…'],['rain','🌧️','مطر على النافذة','قطرات المطر… إيقاع هادئ… دافئ في سريرك… نوماً هادئاً…'],['night','🌙','ليلة صيفية','نجوم تملأ السماء… صرصار يغرّد… نسيم لطيف…']];
-  var cards=stories.map(function(s,i){
-    return '<div class="sc'+(i===0?' on':'')+'" data-sid="'+s[0]+'" onclick="selStory(this,\''+s[0]+'\',\''+s[3]+'\')">'
-      +'<span class="sico">'+s[1]+'</span><b>'+s[2]+'</b></div>';
-  }).join('');
-  return '<div class="card">'
-    +'<span class="lbl">قصص النوم</span>'
-    +'<div class="grid2" style="margin-bottom:1rem">'+cards+'</div>'
-    +'<p id="stxt" style="font-family:\'Amiri\',serif;font-size:.95rem;text-align:center;color:var(--text);opacity:.8;line-height:2;min-height:52px">'+stories[0][3]+'</p>'
-    +'<div style="display:flex;gap:.6rem;justify-content:center;margin-top:.9rem">'
-    +'<button class="btn btn-g" id="splay">▶ تشغيل</button>'
-    +'<button class="btn btn-s" id="sstop">⏹ إيقاف الكل</button>'
-    +'</div></div>'
-    +'<div class="card">'
-    +'<span class="lbl">مؤقت إيقاف تلقائي</span>'
-    +'<div class="tpres">'
-    +'<button class="tp" data-m="15" onclick="setSleepTimer(15)">15 د</button>'
-    +'<button class="tp" data-m="30" onclick="setSleepTimer(30)">30 د</button>'
-    +'<button class="tp" data-m="45" onclick="setSleepTimer(45)">45 د</button>'
-    +'<button class="tp" data-m="60" onclick="setSleepTimer(60)">60 د</button>'
-    +'</div>'
-    +'<p id="stimlbl" style="text-align:center;font-size:.78rem;color:var(--dim);margin-top:.4rem"></p>'
-    +'<button class="btn btn-s" id="stcancel" style="display:block;margin:.6rem auto 0" hidden>إلغاء المؤقت</button>'
-    +'</div>';
-}
-
 /* ─────────────────────────────────────
    BIND PAGE EVENTS
 ───────────────────────────────────── */

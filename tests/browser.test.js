@@ -302,6 +302,27 @@ test('stopping a sound fades it instead of cutting it',async t=>{
   assert.ok(g>.25&&g<.78,'level after 0.1 s: '+g);
 });
 
+test('mixes: save what plays, play it back, delete with undo',async t=>{
+  const p=await open(t);await tab(p,'sounds');await p.click('#mixsave');assert.match(await p.textContent('#notice'),/شغّل/);
+  await p.evaluate(()=>{for(const[id,v]of[['rain',.6],['pink',.2]]){const s=document.querySelector(`[data-tid=${id}]`);s.value=v;s.oninput();}});
+  await p.fill('#mixname','<i>مساء</i>');await p.click('#mixsave');await p.waitForFunction(()=>SMStore.data.mixes.length===1);
+  await p.click('#stopall');await p.evaluate(()=>playT('wind','wind',.3));await p.click('[data-mix]');
+  assert.deepEqual(await p.evaluate(()=>Object.fromEntries(Object.entries(TN).map(([k,t])=>[k,t.vol]))),{rain:.6,pink:.2});assert.equal(await p.inputValue('[data-tid=pink]'),'0.2');
+  await p.click('[data-mixdel]');await p.waitForFunction(()=>!SMStore.data.mixes.length);await p.click('#notice .btn-o');await p.waitForSelector('[data-mix]');
+  await load(p);assert.equal((await store(p,'mixes'))[0].name,'<i>مساء</i>');assert.deepEqual(p.errors,[]);
+});
+
+test('sleep log: a night is saved, corrected, deleted with undo, and impossible times are refused',async t=>{
+  const p=await open(t);await tab(p,'sleep');
+  await p.fill('#slbed','07:00');await p.fill('#slwake','07:00');await p.click('#slsave');assert.match(await p.textContent('#notice'),/راجع/);
+  await p.fill('#slbed','23:30');await p.fill('#slawake','30');await p.click('[data-rest="4"]');await p.click('[data-sh=dim]');await p.click('#slsave');await p.waitForFunction(()=>SMStore.data.sleep.length===1);
+  assert.match(await p.textContent('#sleeplog'),/سجلت 1 من 14 ليلة، والمتوسط حوالي 7 س/);
+  await p.click('[data-sledit]');await p.fill('#slwake','08:00');await p.click('#slsave');await p.waitForFunction(()=>SMStore.data.sleep[0].wake==='08:00');
+  assert.equal((await store(p,'sleep')).length,1);
+  await p.click('[data-sldel]');await p.waitForFunction(()=>!SMStore.data.sleep.length);await p.click('#notice .btn-o');await p.waitForFunction(()=>SMStore.data.sleep.length===1);
+  const n=(await store(p,'sleep'))[0];assert.deepEqual([n.bed,n.wake,n.awake,n.rested,n.habits],['23:30','08:00',30,4,['dim']]);assert.deepEqual(p.errors,[]);
+});
+
 test('the sleep timer fades and stops every sound, then restores the main level',async t=>{
   const p=await open(t);
   await p.evaluate(()=>{SLEEP_FADE=1;playT('rain','rain',.5);playT('sleep','ocean',.4);});

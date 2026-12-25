@@ -61,11 +61,11 @@ input[type=checkbox]{accent-color:var(--primary);width:22px;height:22px;flex:non
 .orb-in{width:66px;height:66px;border-radius:50%;background:radial-gradient(circle,rgba(200,245,220,.7),rgba(126,207,207,.3));filter:blur(8px);margin:62px auto 0;}
 
 /* SOUNDS */
-.srow{display:flex;align-items:center;gap:.6rem;padding:.55rem .75rem;border-radius:.75rem;background:var(--surface2);border:1px solid transparent;margin:.35rem 0;transition:border .2s;}
+.srow{display:flex;align-items:center;gap:.6rem;min-height:48px;padding:.3rem .75rem;border-radius:.75rem;background:var(--surface2);border:1px solid transparent;margin:.35rem 0;transition:border .2s;}
 .srow.on{border-color:rgba(126,207,207,.3);}
 .sicon{font-size:1.2rem;width:26px;text-align:center;}
-.sname{width:46px;font-size:.78rem;color:var(--dim);}
-.bars{display:flex;gap:2px;height:12px;align-items:flex-end;width:24px;}
+.sname{width:46px;flex:none;font-size:.85rem;color:var(--dim);}
+.bars{flex:none;display:flex;gap:2px;height:12px;align-items:flex-end;width:24px;}
 .bars span{display:block;width:3px;background:var(--primary);border-radius:2px;animation:bar .7s ease-in-out infinite alternate;}
 .bars span:nth-child(1){height:5px;animation-delay:.0s}.bars span:nth-child(2){height:10px;animation-delay:.15s}.bars span:nth-child(3){height:7px;animation-delay:.3s}.bars span:nth-child(4){height:12px;animation-delay:.1s}
 @keyframes bar{from{transform:scaleY(.3)}to{transform:scaleY(1.2)}}
@@ -98,8 +98,10 @@ input[type=checkbox]{accent-color:var(--primary);width:22px;height:22px;flex:non
 .bhl.lit{fill:rgba(126,207,207,.48)!important;filter:drop-shadow(0 0 7px rgba(126,207,207,.65));}
 
 /* SLEEP */
-.sc{background:var(--surface2);border:1px solid var(--border);border-radius:1rem;padding:.9rem;cursor:pointer;transition:all .25s;text-align:center;}
+.sc{color:var(--text);font:inherit;background:var(--surface2);border:1px solid var(--border);border-radius:1rem;padding:.9rem;cursor:pointer;transition:all .25s;text-align:center;}
 .sc:hover,.sc.on{border-color:var(--primary);background:rgba(126,207,207,.07);}
+.sc{min-height:44px;}
+#root .grid2:has(.sc){grid-template-columns:1fr 1fr;gap:.6rem;}
 .sico{font-size:2.2rem;display:block;margin-bottom:.35rem;}
 
 /* HABIT ROW */
@@ -214,3 +216,6 @@ textarea::placeholder,.ta input::placeholder{color:#8aa8a6;}
 .week7 i.on{background:var(--primary);}
 .habrow input{margin-inline-start:.8rem;}
 #msugg p{line-height:1.8;font-size:.9rem;margin:.8rem 0;}
+.times{display:grid;grid-template-columns:1fr 1fr;gap:.7rem;}
+.times .ta,.times input{min-width:0;}
+input[type=time],input[type=date]{width:100%;min-height:48px;background:var(--surface2);border:1px solid var(--border);border-radius:.75rem;color:var(--text);color-scheme:dark;font:inherit;padding:.4rem .7rem;}
