@@ -6,8 +6,8 @@
 })(typeof self!=='undefined'?self:this,function(){
   'use strict';
 
-  var SCHEMA_VERSION=1;           // version of the record shapes and of the backup file
-  var SESSION_TYPES=['guided','breathing','mandala','bodyscan','visual'];
+  var SCHEMA_VERSION=2;           // version of the record shapes and of the backup file
+  var SESSION_TYPES=['guided','breathing','mandala','bodyscan','visual','grounding','pmr'];
   var MAX_SESSION_SECONDS=24*3600;
   var MAX_RECORDS=200000;
 
@@ -71,9 +71,41 @@
       rawText:typeof r.rawText==='string'?r.rawText:'',
       updatedAt:isoOrNull(r.updatedAt)||new Date(0).toISOString()};
   }
+  /* Wellness records. Nothing here is a score or a diagnosis: they keep what the user wrote. */
+  var FEELINGS=['anxious','sad','angry','stressed','tired','lonely','bored','calm','grateful','happy'];
+  var TRIGGERS=['work','study','family','relations','health','sleep','money','news','other'];
+  // Each kind of written entry, with its text fields. 'thought' also keeps a strength before and after.
+  var ENTRY_FIELDS={
+    daily:['best','stress','learned','improve','grateful'],
+    feel:['now','cause','need','response'],
+    worry:['worry','control','step','later'],
+    thought:['situation','thought','emotions','support','against','balanced']
+  };
+  var ACTIVITY_KINDS=['enjoy','social','achieve','move','rest'];
+  var MAX_TEXT=4000;
+  function validId(r){return isObj(r)&&typeof r.id==='string'&&!!r.id&&r.id.length<=300;}
+  function intOrNull(v,min,max){return Number.isInteger(v)&&v>=min&&v<=max?v:null;}
+  function known(list,all){return Array.isArray(list)?all.filter(function(x){return list.indexOf(x)>=0;}):[];}
+  function cleanMood(r){
+    if(!validId(r)||!isoOrNull(r.at)||!intOrNull(r.mood,1,5))return null;
+    return {id:r.id,at:isoOrNull(r.at),mood:r.mood,strength:intOrNull(r.strength,1,3),feelings:known(r.feelings,FEELINGS),
+      triggers:known(r.triggers,TRIGGERS),note:text(r.note,MAX_TEXT),updatedAt:isoOrNull(r.updatedAt)||isoOrNull(r.at)};
+  }
+  function cleanEntry(r){
+    if(!validId(r)||!isoOrNull(r.at)||!Object.prototype.hasOwnProperty.call(ENTRY_FIELDS,r.kind)||!isObj(r.fields))return null;
+    var out={id:r.id,kind:r.kind,at:isoOrNull(r.at),fields:{},updatedAt:isoOrNull(r.updatedAt)||isoOrNull(r.at)},any=false;
+    ENTRY_FIELDS[r.kind].forEach(function(k){out.fields[k]=text(r.fields[k],MAX_TEXT);if(out.fields[k].trim())any=true;});
+    if(r.kind==='thought'){out.before=intOrNull(r.before,0,100);out.after=intOrNull(r.after,0,100);}
+    return any?out:null;
+  }
+  function cleanActivity(r){
+    if(!validId(r)||!isDayKey(r.day)||ACTIVITY_KINDS.indexOf(r.kind)<0||!text(r.title,200).trim())return null;
+    return {id:r.id,kind:r.kind,title:text(r.title,200).trim(),day:r.day,done:r.done===true,
+      felt:r.done===true?moodOrNull(r.felt):null,updatedAt:isoOrNull(r.updatedAt)||new Date(0).toISOString()};
+  }
   function defaultSettings(){
     return {schemaVersion:SCHEMA_VERSION,goals:{stress:false,sleep:false,focus:false},
-      cues:{chime:true,vibrate:true,voice:false},cautionsRead:{box:false,'478':false}};
+      cues:{chime:true,vibrate:true,voice:false},cautionsRead:{box:false,'478':false,pmr:false}};
   }
   function cleanSettings(r){
     var out=defaultSettings();
@@ -83,7 +115,10 @@
     return out;
   }
   // Every IndexedDB store that holds user data. A new store is added here and in store.js upgrades.
-  var CLEANERS={sessions:cleanSession,habitLogs:cleanHabitLog,legacyProfiles:cleanLegacyProfile};
+  var CLEANERS={sessions:cleanSession,habitLogs:cleanHabitLog,legacyProfiles:cleanLegacyProfile,
+    moods:cleanMood,entries:cleanEntry,activities:cleanActivity};
+  // Stores that older backup files do not have yet, and the version that added them.
+  var ADDED_IN={moods:2,entries:2,activities:2};
 
   /* ── Legacy localStorage formats ── */
   var LEGACY=[
@@ -157,6 +192,7 @@
     var clean={settings:cleanSettings(f.data.settings)},names=Object.keys(CLEANERS);
     for(var i=0;i<names.length;i++){
       var s=names[i],list=f.data[s],seen=new Set();
+      if(f.schemaVersion<(ADDED_IN[s]||1)){clean[s]=[];continue;}
       if(!Array.isArray(list)||list.length!==f.counts[s]||list.length>MAX_RECORDS)return {ok:false,code:'shape'};
       clean[s]=[];
       for(var j=0;j<list.length;j++){
@@ -173,7 +209,7 @@
     Object.keys(CLEANERS).forEach(function(s){
       var have=new Map((current[s]||[]).map(function(r){return [r.id,r];}));
       var p={add:[],update:[],same:0,kept:0};
-      incoming[s].forEach(function(r){
+      (incoming[s]||[]).forEach(function(r){
         var c=have.get(r.id);
         if(!c)p.add.push(r);
         else if(JSON.stringify(CLEANERS[s](c))===JSON.stringify(r))p.same++;
@@ -206,7 +242,38 @@
     return out;
   }
 
-  return {SCHEMA_VERSION:SCHEMA_VERSION,CLEANERS:CLEANERS,LEGACY:LEGACY,dayKey:dayKey,crc32:crc32,
+  // One item per day, oldest first. A day without a record has mood null, never a guess.
+  function moodDays(moods,days,now){
+    var by=new Map(),out=[],d=new Date(now||new Date());
+    moods.forEach(function(m){var k=dayKey(m.at);if(!by.has(k))by.set(k,[]);by.get(k).push(m.mood);});
+    d=new Date(d.getFullYear(),d.getMonth(),d.getDate()-days+1);
+    for(var i=0;i<days;i++){
+      var k=dayKey(d),l=by.get(k);
+      out.push({day:k,count:l?l.length:0,mood:l?l.reduce(function(a,b){return a+b;},0)/l.length:null});
+      d.setDate(d.getDate()+1);
+    }
+    return out;
+  }
+
+  /* ── Offering help ──
+     Finds plain mentions of self-harm in what the user just wrote, only to show the help text sooner.
+     It is not a risk assessment: it misses wordings, matches harmless ones, and its answer is never stored. */
+  var SELF_HARM=[
+    /انتحار|انتحر/,
+    /(قتل|اقتل|اذيه|اذي|اوذي|ايذاء|اجرح|جرح|اموت|هموت|هاموت) نفسي/,
+    /(اريد|اتمني|ابغي|نفسي|عايز|عايزه|عاوز|عاوزه|ودي) (ان )?(اموت|الموت)/,
+    /(انهي|انهاء|اخلص من) (حياتي|عمري)/,
+    /(لا اريد|مش عايز|مش عايزه|مش عاوز|مش عاوزه) (ان )?(اعيش|العيش)/,
+    /suicid|kill myself|hurt myself|self.?harm/
+  ];
+  function mentionsSelfHarm(str){
+    var t=String(str).toLowerCase().replace(/[\u064B-\u0652\u0640]/g,'').replace(/[أإآ]/g,'ا').replace(/ؤ/g,'و')
+      .replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/\s+/g,' ');
+    return SELF_HARM.some(function(r){return r.test(t);});
+  }
+
+  return {FEELINGS:FEELINGS,TRIGGERS:TRIGGERS,ENTRY_FIELDS:ENTRY_FIELDS,ACTIVITY_KINDS:ACTIVITY_KINDS,MAX_TEXT:MAX_TEXT,
+    moodDays:moodDays,mentionsSelfHarm:mentionsSelfHarm,SCHEMA_VERSION:SCHEMA_VERSION,CLEANERS:CLEANERS,LEGACY:LEGACY,dayKey:dayKey,crc32:crc32,
     cleanSettings:cleanSettings,defaultSettings:defaultSettings,readLegacy:readLegacy,countsOf:countsOf,
     makeBackup:makeBackup,parseBackup:parseBackup,planMerge:planMerge,stats:stats};
 });

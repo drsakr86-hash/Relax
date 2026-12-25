@@ -56,7 +56,7 @@ test('backup: damaged, foreign, newer and invalid files are refused',()=>{
   assert.equal(code(good.replace('"activeSeconds":300','"activeSeconds":900')),'corrupt');
   assert.equal(code('[]'),'not_backup');assert.equal(code('null'),'not_backup');
   assert.equal(code({...f,schemaVersion:99}),'newer');
-  assert.equal(code({...f,counts:{sessions:2,habitLogs:0,legacyProfiles:0}}),'shape');
+  assert.equal(code({...f,counts:{...f.counts,sessions:2}}),'shape');
   const resign=data=>({...f,data,counts:M.countsOf(data),checksum:M.crc32(JSON.stringify(data))});
   assert.equal(code(resign({...f.data,sessions:[{id:'z'}]})),'record');
   assert.equal(code(resign({...f.data,sessions:[ses('a'),ses('a')]})),'record');
@@ -79,7 +79,7 @@ test('stats: an unfinished session adds its time but no session and no streak da
 
 test('settings: unknown keys and wrong types fall back to defaults',()=>{
   const s=M.cleanSettings({cues:{chime:false,voice:'yes',x:1},cautionsRead:{'478':true},goals:null});
-  assert.deepEqual(s.cues,{chime:false,vibrate:true,voice:false});assert.deepEqual(s.cautionsRead,{box:false,'478':true});
+  assert.deepEqual(s.cues,{chime:false,vibrate:true,voice:false});assert.deepEqual(s.cautionsRead,{box:false,'478':true,pmr:false});
 });
 
 test('stats: legacy minutes stay separate and streak ends after a missed day',()=>{
@@ -90,4 +90,35 @@ test('stats: legacy minutes stay separate and streak ends after a missed day',()
   const s=M.stats(data,now);
   assert.deepEqual([s.activeSeconds,s.sessions,s.legacyMinutes,s.legacySessions,s.streak,s.todaySeconds],[900,3,100,9,4,0]);
   assert.equal(M.stats(data,new Date(2026,5,11,9)).streak,0);
+});
+
+test('wellness records: empty, foreign and out-of-range values are refused or dropped',()=>{
+  const C=M.CLEANERS,m=C.moods({id:'m',at:iso,mood:2,strength:9,feelings:['sad','x','anxious'],triggers:'work',note:5,evil:1});
+  assert.deepEqual(m,{id:'m',at:iso,mood:2,strength:null,feelings:['anxious','sad'],triggers:[],note:'',updatedAt:iso});
+  assert.equal(C.moods({id:'m',at:iso,mood:6}),null);assert.equal(C.moods({id:'m',mood:3}),null);
+  assert.equal(C.entries({id:'e',at:iso,kind:'daily',fields:{best:'  '}}),null);
+  assert.equal(C.entries({id:'e',at:iso,kind:'constructor',fields:{best:'x'}}),null);
+  const e=C.entries({id:'e',at:iso,kind:'thought',fields:{thought:'فكرة',x:'y'},before:80,after:101});
+  assert.deepEqual([e.before,e.after,e.fields.thought,'x' in e.fields],[80,null,'فكرة',false]);
+  assert.equal(C.activities({id:'a',kind:'move',title:' ',day:'2026-06-02'}),null);
+  assert.equal(C.activities({id:'a',kind:'move',title:'مشي',day:'2026-06-02',felt:4}).felt,null);
+});
+
+test('backup: a version 1 file, made before the wellness records, still opens',()=>{
+  const data={settings:M.defaultSettings(),sessions:[ses('a')],habitLogs:[],legacyProfiles:[]};
+  const f={app:'SerenMind',format:'serenmind-backup',schemaVersion:1,exportedAt:iso,counts:{sessions:1,habitLogs:0,legacyProfiles:0},checksum:M.crc32(JSON.stringify(data)),data};
+  const r=M.parseBackup(JSON.stringify(f));
+  assert.ok(r.ok);assert.equal(r.backup.data.sessions.length,1);assert.deepEqual(r.backup.data.entries,[]);
+  assert.equal(M.parseBackup(JSON.stringify({...f,schemaVersion:2})).code,'shape');
+});
+
+test('mood days: averages each day, leaves gaps empty and ignores older days',()=>{
+  const at=(d,h,mood)=>({at:new Date(2026,5,d,h).toISOString(),mood});
+  const r=M.moodDays([at(10,1,2),at(10,23,5),at(8,12,4),at(3,12,1)],7,new Date(2026,5,10,9));
+  assert.deepEqual(r.map(x=>x.mood),[null,null,null,null,4,null,3.5]);assert.equal(r[6].day,'2026-06-10');assert.equal(r[6].count,2);
+});
+
+test('help text: clear self-harm wordings are found, everyday ones are not',()=>{
+  for(const s of['أفكّر في الانتحار','أريد أن أموت','عايز أموت','أؤذي نفسي','إيذاء نفسي','نفسي أموت','مش عايز أعيش','أريد إنهاء حياتي','هموت نفسي'])assert.ok(M.mentionsSelfHarm(s),s);
+  for(const s of['أخاف من الموت','أحب نفسي','مات من الضحك','ثقتي في نفسي','أريد أن أعيش بهدوء','مش عايز أروح الشغل','تعبت من العمل'])assert.ok(!M.mentionsSelfHarm(s),s);
 });

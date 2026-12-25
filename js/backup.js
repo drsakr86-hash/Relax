@@ -1,5 +1,6 @@
 /* Moving old data, and the "النسخ الاحتياطي والاستعادة" card on the profile page. */
-var STORE_LABELS={sessions:'الجلسات',habitLogs:'أيام العادات',legacyProfiles:'ملفات قديمة'};
+var STORE_LABELS={sessions:'الجلسات',habitLogs:'أيام العادات',legacyProfiles:'ملفات قديمة',
+  moods:'سجلات المزاج',entries:'اليوميات ودفتر الأفكار',activities:'الأنشطة'};
 var IMPORT_ERRORS={
   json:'هذا الملف تالف أو ليس ملف JSON.',
   not_backup:'هذا الملف ليس نسخة احتياطية من SerenMind.',

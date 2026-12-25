@@ -4,10 +4,10 @@
 (function(root){
   'use strict';
   var M=root.SMModel;
-  var DB_NAME='serenmind',DB_VERSION=1,SETTINGS_KEY='sm_settings',ACTIVE_KEY='sm_active';
+  var DB_NAME='serenmind',DB_VERSION=2,SETTINGS_KEY='sm_settings',ACTIVE_KEY='sm_active',DRAFT_KEY='sm_drafts';
   var STORES=Object.keys(M.CLEANERS);
   var db=null,onProblem=function(){};
-  var data={settings:M.defaultSettings(),sessions:[],habitLogs:[],legacyProfiles:[]};
+  var data={settings:M.defaultSettings(),sessions:[],habitLogs:[],legacyProfiles:[],moods:[],entries:[],activities:[]};
 
   function newId(){
     return root.crypto&&crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
@@ -15,13 +15,13 @@
   function openDb(){
     return new Promise(function(res,rej){
       var rq=indexedDB.open(DB_NAME,DB_VERSION);
-      rq.onupgradeneeded=function(e){
+      rq.onupgradeneeded=function(){
         var d=rq.result;
-        if(e.oldVersion<1){
-          STORES.forEach(function(s){d.createObjectStore(s,{keyPath:'id'});});
-          d.createObjectStore('meta',{keyPath:'id'});      // migration signatures
-          d.createObjectStore('snapshots',{keyPath:'id'}); // automatic copy taken before a replace
-        }
+        // meta: migration signatures. snapshots: automatic copy taken before a replace.
+        // Only missing stores are made, so an upgrade never touches existing records.
+        STORES.concat('meta','snapshots').forEach(function(s){
+          if(!d.objectStoreNames.contains(s))d.createObjectStore(s,{keyPath:'id'});
+        });
       };
       rq.onsuccess=function(){
         var d=rq.result;
@@ -88,6 +88,25 @@
       if(i<0)data[store].push(clean);else data[store][i]=clean;
       return clean;
     });
+  }
+  // Moods, written entries and activities. A record without an id is new.
+  function save(store,rec){
+    var now=new Date().toISOString();
+    return put(store,Object.assign({at:now},rec,{id:rec.id||newId(),updatedAt:now}));
+  }
+  function remove(store,id){
+    return run([store],'readwrite',function(tx){tx.objectStore(store).delete(id);}).then(function(){
+      data[store]=data[store].filter(function(r){return r.id!==id;});
+    });
+  }
+  // Text being written, so it survives if Android closes the app. Removed when it is saved.
+  function drafts(){try{var d=JSON.parse(localStorage.getItem(DRAFT_KEY));return d&&typeof d==='object'?d:{};}catch(e){return {};}}
+  function keepDraft(key,value){
+    try{
+      var d=drafts();
+      if(value)d[key]=value;else delete d[key];
+      if(Object.keys(d).length)localStorage.setItem(DRAFT_KEY,JSON.stringify(d));else localStorage.removeItem(DRAFT_KEY);
+    }catch(e){}
   }
   function addSession(s){
     var now=new Date().toISOString();
@@ -236,6 +255,7 @@
 
   root.SMStore={data:data,init:init,addSession:addSession,setMoodAfter:setMoodAfter,saveSettings:saveSettings,newId:newId,
     keepActive:keepActive,readActive:readActive,dropActive:dropActive,
+    save:save,remove:remove,drafts:drafts,keepDraft:keepDraft,
     saveHabits:saveHabits,habitsToday:habitsToday,pendingLegacy:pendingLegacy,availableLegacy:availableLegacy,importLegacy:importLegacy,markLegacy:markLegacy,
     exportBackup:exportBackup,mergeBackup:mergeBackup,replaceWithBackup:replaceWithBackup,
     getSnapshot:getSnapshot,restoreSnapshot:restoreSnapshot};
