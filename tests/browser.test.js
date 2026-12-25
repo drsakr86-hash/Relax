@@ -28,7 +28,7 @@ async function open(t,{ls={},clock=false,init,offline=false}={}){
   const ctx=await browser.newContext({viewport:{width:360,height:740},isMobile:true,hasTouch:true,acceptDownloads:true,serviceWorkers:offline?'allow':'block'});
   t.after(()=>ctx.close());
   await ctx.route('**/*',r=>r.request().url().startsWith('http://localhost')?r.continue():r.abort());
-  const p=await ctx.newPage();p.errors=[];p.on('pageerror',e=>p.errors.push(e.message));p.setDefaultTimeout(8000);
+  const p=await ctx.newPage();p.errors=[];p.on('pageerror',e=>p.errors.push(e.message));p.on('console',m=>{if(/Content Security Policy/.test(m.text()))p.errors.push(m.text());});p.setDefaultTimeout(8000);
   // Seed localStorage on the same origin before the app runs for the first time.
   await p.goto(base.replace('index.html','css/app.css'));
   await p.evaluate(l=>{for(const k in l)localStorage.setItem(k,l[k]);},ls);

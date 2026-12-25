@@ -40,6 +40,7 @@ To add a store: add its validator to `CLEANERS` in `model.js`, raise `DB_VERSION
 
 - Run `npm run stamp` after changing any app file. It writes a new version into `sw.js`; without it, phones keep the old files. A test fails when it was forgotten.
 - A new version waits until the user taps "تحديث". It replaces only the app's cached files, never records.
+- To go back to a version without `sw.js`, do not just delete that file: phones would keep opening the saved copy. Publish a `sw.js` that deletes the `serenmind-` caches and calls `self.registration.unregister()`, and leave it there.
 - The page has a content security policy: no inline scripts, no outside addresses.
 
 ## Wellness content

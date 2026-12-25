@@ -1,6 +1,6 @@
 /* Drawings used inside sessions: mandala, body outline and the four imagined scenes. */
 function mandalaSvg(){
-  return '<svg viewBox="0 0 220 220" width="200" height="200" xmlns="http://www.w3.org/2000/svg"><style>@keyframes spinSlow{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}</style>'
+  return '<svg viewBox="0 0 220 220" width="200" height="200" xmlns="http://www.w3.org/2000/svg">'
     +'<defs><filter id="mg"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>'
     +'<g style="transform-origin:110px 110px;animation:spinSlow 30s linear infinite"><circle cx="110" cy="110" r="90" fill="none" stroke="rgba(126,207,207,0.07)" stroke-width="1"/><circle cx="110" cy="110" r="74" fill="none" stroke="rgba(126,207,207,0.04)" stroke-width=".5" stroke-dasharray="4 7"/></g>'
     +'<g style="transform-origin:110px 110px;animation:spinSlow 20s linear infinite reverse"><circle cx="110" cy="110" r="55" fill="none" stroke="rgba(168,230,207,0.09)" stroke-width="1"/></g>'
