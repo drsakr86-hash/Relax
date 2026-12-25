@@ -14,32 +14,37 @@ function chips(list,on,attr){
   }).join('')+'</div>';
 }
 function minutesFor(key,ex){return PICK.mins[key]||ex.mins[0];}
-function setupHtml(key,ex){
+// A star keeps the exercise on the home page. The name is the one openTarget() understands.
+function favButton(target){
+  var on=D.settings.favorites.indexOf(target)>=0;
+  return '<button class="btn btn-s wide" id="xfav" data-fav="'+target+'" aria-pressed="'+on+'">'+(on?'★ في المفضلة':'☆ أضف إلى المفضلة')+'</button>';
+}
+function setupHtml(key,ex,target){
   var m=minutesFor(key,ex),max=ex.max||60;
   return '<div class="field"><span>المدة بالدقائق</span><div class="tpres">'
     +ex.mins.map(function(n){return '<button class="tp'+(n===m?' on':'')+'" data-min="'+n+'" aria-pressed="'+(n===m)+'">'+n+'</button>';}).join('')
     +(ex.fixed?'':'<input type="number" id="cmin" min="1" max="'+max+'" inputmode="numeric" aria-label="مدة أخرى بالدقائق، من 1 إلى '+max+'" placeholder="أخرى"'+(ex.mins.indexOf(m)<0?' value="'+m+'"':'')+'>')+'</div></div>'
     +'<div class="field"><span>كيف تشعر الآن؟ (اختياري، 1 سيئ و5 جيد)</span><div class="mrow">'
     +[1,2,3,4,5].map(function(n){return '<button class="mbtn'+(PICK.mood===n?' on':'')+'" data-mood="'+n+'" aria-pressed="'+(PICK.mood===n)+'">'+n+'</button>';}).join('')+'</div></div>'
-    +'<button class="btn btn-g wide" id="xstart">ابدأ</button>';
+    +'<button class="btn btn-g wide" id="xstart">ابدأ</button>'+favButton(target);
 }
 function cautionList(list){return '<ul class="care">'+list.map(function(c){return '<li>'+c+'</li>';}).join('')+'</ul>';}
 function pgBreathe(){
   var ex=byId(BREATHS,PICK.breath);
   return '<div class="card"><span class="lbl">تمرين التنفس</span>'+chips(BREATHS,ex.id,'data-breath')
-    +'<p class="how">'+ex.how+'</p>'+cautionList(ex.cautions)+setupHtml('b:'+ex.id,ex)+'</div>';
+    +'<p class="how">'+ex.how+'</p>'+cautionList(ex.cautions)+setupHtml('b:'+ex.id,ex,'b:'+ex.id)+'</div>';
 }
 var MED_TABS=[{id:'guided',icon:'📖',name:'موجه'},{id:'mandala',icon:'🔮',name:'مندالا'},{id:'body',icon:'🧘',name:'مسح الجسم'},{id:'visual',icon:'🌅',name:'تخيّل'},{id:'calm',icon:'🍃',name:'تهدئة'}];
 // The meditation picked on the page, in one shape for all tabs.
 function pickedMeditation(){
-  if(PICK.tab==='mandala')return {key:'mandala',ex:MANDALA,type:'mandala',view:'mandala',name:MANDALA.name,lines:MANDALA.lines};
-  if(PICK.tab==='body')return {key:'body',ex:BODYSCAN,type:'bodyscan',view:'body',name:BODYSCAN.name,lines:BODYSCAN.lines};
+  if(PICK.tab==='mandala')return {key:'mandala',target:'m:mandala',ex:MANDALA,type:'mandala',view:'mandala',name:MANDALA.name,lines:MANDALA.lines};
+  if(PICK.tab==='body')return {key:'body',target:'m:body',ex:BODYSCAN,type:'bodyscan',view:'body',name:BODYSCAN.name,lines:BODYSCAN.lines};
   if(PICK.tab==='visual'){
     var sc=byId(SCENES,PICK.scene);
-    return {key:'visual',ex:{mins:[2,5,10]},type:'visual',view:'scene',scene:sc.id,name:'تخيّل: '+sc.name,lines:[sc.first].concat(SCENE_LINES)};
+    return {key:'visual',target:'v:'+sc.id,ex:{mins:[2,5,10]},type:'visual',view:'scene',scene:sc.id,name:'تخيّل: '+sc.name,lines:[sc.first].concat(SCENE_LINES)};
   }
   var g=PICK.tab==='calm'?byId(CALMING,PICK.calm):byId(GUIDED,PICK.guided);
-  return {key:'g:'+g.id,ex:g,type:g.type||'guided',view:'text',name:g.name,lines:g.lines,phases:g.phases};
+  return {key:'g:'+g.id,target:(PICK.tab==='calm'?'calm:':'g:')+g.id,ex:g,type:g.type||'guided',view:'text',name:g.name,lines:g.lines,phases:g.phases};
 }
 function pgMeditate(){
   var p=pickedMeditation();
@@ -47,7 +52,7 @@ function pgMeditate(){
   return '<div class="card"><span class="lbl">التأمل</span>'+chips(MED_TABS,PICK.tab,'data-mt')
     +(PICK.tab==='guided'?chips(GUIDED,PICK.guided,'data-guided'):PICK.tab==='visual'?chips(SCENES,PICK.scene,'data-sc'):PICK.tab==='calm'?chips(CALMING,PICK.calm,'data-calmex'):'')
     +'<p class="how">'+goal+'</p>'+(p.ex.level?'<p class="how"><b>المستوى:</b> '+p.ex.level+'<br><b>قد يفيدك في:</b> '+p.ex.benefit+'</p>':'')
-    +cautionList((p.ex.cautions||[]).concat(MEDITATION_NOTE))+setupHtml(p.key,p.ex)+'</div>'
+    +cautionList((p.ex.cautions||[]).concat(MEDITATION_NOTE))+setupHtml(p.key,p.ex,p.target)+'</div>'
     +evidenceHtml(p.ex.evidence||'mindful');
 }
 function bindSetup(page){
@@ -78,6 +83,11 @@ function bindSetup(page){
     });
   };
   if(box)box.onchange=function(){if(box.value)box.value=PICK.mins[key];};
+  document.getElementById('xfav').onclick=function(){
+    var t=this.getAttribute('data-fav'),list=D.settings.favorites,on=list.indexOf(t)>=0;
+    SMStore.saveSettings({favorites:on?list.filter(function(x){return x!==t;}):list.concat(t)})
+      .then(function(){if(PAGE===page){redraw(page);document.getElementById('xfav').focus({preventScroll:true});}},saveFailed);
+  };
   document.getElementById('xstart').onclick=function(){
     if(engine.info()){notice('لديك جلسة لم تنتهِ بعد. تابعها أو أنهها أولاً.');return;}
     if(ex.gate==='always'||ex.gate==='once'&&!D.settings.cautionsRead[ex.id])askCautions(page,ex);

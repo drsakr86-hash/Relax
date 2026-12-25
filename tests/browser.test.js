@@ -5,7 +5,7 @@ const {chromium}=require('playwright');
 const M=require('../js/model.js');
 const ROOT=path.join(__dirname,'..'),TYPES={'.html':'text/html','.js':'text/javascript','.css':'text/css'};
 const iso='2026-06-02T10:00:00.000Z';
-const NONE={sessions:0,habitLogs:0,legacyProfiles:0,moods:0,entries:0,activities:0};
+const NONE={sessions:0,habitLogs:0,legacyProfiles:0,moods:0,entries:0,activities:0,habits:0,mixes:0,sleep:0};
 let server,browser,base;
 
 test.before(async()=>{
@@ -37,7 +37,8 @@ async function open(t,{ls={},clock=false,init}={}){
   await load(p);return p;
 }
 async function load(p){await p.goto(base);await p.waitForSelector('#root .card');}
-const tab=(p,n)=>p.click(`[data-p=${n}]`);
+// These pages are reached through "المزيد".
+const tab=async(p,n)=>{const more=['sounds','sleep','progress','profile'].includes(n);await p.click(`[data-p=${more?'more':n}]`);if(more)await p.click(`#root [data-to=${n}]`);};
 const counts=p=>p.evaluate(()=>SMStore.exportBackup().then(b=>b.counts));
 const dump=p=>p.evaluate(()=>({...localStorage}));
 const importFile=(p,s)=>p.setInputFiles('#bkfile',{name:'b.json',mimeType:'application/json',buffer:Buffer.from(s)});
@@ -316,26 +317,26 @@ test('the sleep timer fades and stops every sound, then restores the main level'
 
 test('no sideways scrolling, and main exercise controls are at least 44 px',async t=>{
   const p=await open(t);await p.setViewportSize({width:320,height:640});
-  for(const n of['home','breathe','meditate','mind','sounds','sleep','progress','profile','help','session']){
+  for(const n of['home','breathe','meditate','mind','more','sounds','sleep','progress','profile','help','session']){
     if(n==='session'){await tab(p,'breathe');await p.click('#xstart');}else if(n==='help')await p.click('#helpbtn');else await tab(p,n);
-    const out=await p.evaluate(()=>[...document.querySelectorAll('.nav *,#root *,.foot *')].filter(e=>{const b=e.getBoundingClientRect();return b.width&&(b.left<-1||b.right>321);}).map(e=>e.className||e.tagName));
+    const out=await p.evaluate(()=>[...document.querySelectorAll('.top *,.nav *,#root *,.foot *')].filter(e=>{const b=e.getBoundingClientRect();return b.width&&(b.left<-1||b.right>321);}).map(e=>e.className||e.tagName));
     assert.deepEqual(out.filter(c=>c!=='orip'),[],n);
     if(n==='mind')for(const o of['[data-open=mood]','[data-kind=thought]','[data-open=activity]']){
       await tab(p,'mind');await p.click(o);
       assert.deepEqual(await p.evaluate(()=>[...document.querySelectorAll('#root *')].filter(e=>{const b=e.getBoundingClientRect();return b.width&&(b.left<-1||b.right>321);}).map(e=>e.className||e.tagName)),[],o);
       assert.equal(await p.evaluate(()=>[...document.querySelectorAll('#root button:not(.bar)')].filter(e=>e.getBoundingClientRect().height<44).length),0,o);
     }
-    if(n==='breathe'||n==='session')assert.equal(await p.evaluate(()=>[...document.querySelectorAll('#root button')].filter(e=>e.getBoundingClientRect().height<44).length),0,n);
+    assert.equal(await p.evaluate(()=>[...document.querySelectorAll('button:not(.bar),input[type=checkbox]:not(label *)')].filter(e=>e.offsetParent).filter(e=>e.getBoundingClientRect().height<44).length),0,n);
   }
 });
 
 test('habits belong to one day; goals survive a restart',async t=>{
   const p=await open(t,{clock:true});
-  await tab(p,'progress');await p.check('#hm');await p.click('#savehab');await p.waitForFunction(()=>SMStore.data.habitLogs.length===1);
+  await tab(p,'progress');await p.check('[data-habit=morning]');await p.waitForFunction(()=>SMStore.data.habitLogs.length===1);
   await tab(p,'profile');await p.check('#gsl');await p.click('#savegoals');
-  await load(p);await tab(p,'progress');assert.equal(await p.isChecked('#hm'),true);
+  await load(p);await tab(p,'progress');assert.equal(await p.isChecked('[data-habit=morning]'),true);
   await p.clock.setFixedTime(new Date('2026-12-26T10:00:00'));
-  await tab(p,'home');await tab(p,'progress');assert.equal(await p.isChecked('#hm'),false);
+  await tab(p,'home');await tab(p,'progress');assert.equal(await p.isChecked('[data-habit=morning]'),false);
   await tab(p,'profile');assert.equal(await p.isChecked('#gsl'),true);
 });
 
@@ -391,4 +392,56 @@ test('10,000 sessions load and render',async t=>{
   await p.waitForFunction(()=>SMStore.data.sessions.length===10000,null,{timeout:20000});
   const t0=Date.now();await load(p);await p.waitForFunction(()=>SMStore.data.sessions.length===10000);
   t.diagnostic('reload with 10,000 sessions: '+(Date.now()-t0)+' ms');
+});
+
+const store=(p,n)=>p.evaluate(n=>JSON.parse(JSON.stringify(SMStore.data[n])),n);
+
+test('home shows what was recorded today, and goals only when they are set',async t=>{
+  const p=await open(t,{clock:true});
+  assert.match(await p.textContent('.tiles'),/0دقيقة تأمل0دقيقة تنفس—المزاج0 من 2عادات/);
+  assert.equal(await p.locator('.pbar').count(),0);
+  await pick(p,'breathe',['[data-breath=basic]'],2);await p.click('#xstart');await p.clock.runFor(130000);await saved(p,1);await p.click('#eok');
+  await p.check('[data-habit=evening]');await p.waitForFunction(()=>/1 من 2/.test(document.querySelector('.tiles').textContent));
+  assert.match(await p.textContent('.tiles'),/0دقيقة تأمل2دقيقة تنفس/);assert.equal(await p.locator('.dot.on').count(),1);
+  await tab(p,'progress');await p.click('[data-target="dailyMinutes:10"]');await p.waitForSelector('[data-target="dailyMinutes:10"].on');
+  await load(p);assert.match(await p.textContent('#root'),/هدف اليوم: 2 من 10 دقيقة/);
+  await p.click('[data-face="3"]');assert.equal(await p.getAttribute('[data-m="3"]','aria-pressed'),'true');assert.deepEqual(p.errors,[]);
+});
+
+test('own habits: add, tick, stop with undo, and the history stays',async t=>{
+  const p=await open(t);await tab(p,'progress');
+  await p.fill('#hname','مشي <b>قصير</b>');await p.selectOption('#hweek','3');await p.click('#hadd');await p.waitForFunction(()=>SMStore.data.habits.length===1);
+  const id=(await store(p,'habits'))[0].id;
+  assert.equal(await p.locator('#root .txt b').count(),0);
+  await p.check(`[data-habit="${id}"]`);await p.waitForFunction(()=>SMStore.data.habitLogs[0]?.done.length===1);
+  assert.match(await p.textContent(`[data-id="${id}"]`),/1 من 3/);
+  await p.click('[data-stop]');await p.waitForFunction(()=>SMStore.data.habits[0].archived);
+  assert.equal(await p.locator(`[data-habit="${id}"]`).count(),0);assert.deepEqual((await store(p,'habitLogs'))[0].done,[id]);
+  await p.click('#notice .btn-o');await p.waitForSelector(`[data-habit="${id}"]:checked`);
+  await p.fill('[data-routine=morning]','ماء\n\nتمدد');await p.click('#rsave');await p.waitForFunction(()=>SMStore.data.settings.routines.morning.length===2);
+  await load(p);assert.deepEqual((await p.evaluate(()=>SMStore.data.settings.routines)).morning,['ماء','تمدد']);
+});
+
+test('a favourite is added, opens from home and is removed',async t=>{
+  const p=await open(t);await tab(p,'meditate');await p.click('[data-mt=visual]');await p.click('[data-sc]:nth-child(2)');
+  const sc=await p.evaluate(()=>PICK.scene);await p.click('#xfav');await p.waitForSelector('#xfav[aria-pressed=true]');
+  await load(p);await p.click(`#root [data-to="v:${sc}"]`);assert.equal(await p.evaluate(()=>PAGE+PICK.tab+PICK.scene),'meditatevisual'+sc);
+  await p.click('#xfav');await p.waitForSelector('#xfav[aria-pressed=false]');assert.deepEqual(await p.evaluate(()=>SMStore.data.settings.favorites),[]);
+});
+
+test('the back button returns to the page before, inside the wellness page too',async t=>{
+  const p=await open(t);await tab(p,'mind');await p.click('[data-kind=daily]');await tab(p,'progress');
+  await p.goBack();assert.equal(await p.evaluate(()=>PAGE),'more');
+  await p.goBack();assert.equal(await p.locator('#esave').count(),1);
+  await p.goBack();assert.equal(await p.locator('[data-quick]').count(),5);
+  await p.goBack();assert.equal(await p.evaluate(()=>PAGE),'home');assert.deepEqual(p.errors,[]);
+});
+
+test('every suggestion button leads to a real page',async t=>{
+  const p=await open(t);
+  const bad=await p.evaluate(()=>{
+    const targets=new Set(Object.values(MOOD_TIPS).map(x=>x[1]).concat(['help','calm:ground','mind:activity','b:basic','sleep','g:presleep','b:natural','mind:mood','mind:daily']));
+    return [...targets].filter(x=>{go('more');openTarget(x);const a=x.split(':');return PAGE!==({b:'breathe',g:'meditate',calm:'meditate',m:'meditate'}[a[0]]||a[0])||a[1]&&a[0]!=='mind'&&a[0]!=='m'&&![PICK.breath,PICK.guided,PICK.calm].includes(a[1]);});
+  });
+  assert.deepEqual(bad,[]);assert.deepEqual(p.errors,[]);
 });

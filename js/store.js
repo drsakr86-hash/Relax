@@ -4,10 +4,10 @@
 (function(root){
   'use strict';
   var M=root.SMModel;
-  var DB_NAME='serenmind',DB_VERSION=2,SETTINGS_KEY='sm_settings',ACTIVE_KEY='sm_active',DRAFT_KEY='sm_drafts';
+  var DB_NAME='serenmind',DB_VERSION=3,SETTINGS_KEY='sm_settings',ACTIVE_KEY='sm_active',DRAFT_KEY='sm_drafts';
   var STORES=Object.keys(M.CLEANERS);
   var db=null,onProblem=function(){};
-  var data={settings:M.defaultSettings(),sessions:[],habitLogs:[],legacyProfiles:[],moods:[],entries:[],activities:[]};
+  var data={settings:M.defaultSettings(),sessions:[],habitLogs:[],legacyProfiles:[],moods:[],entries:[],activities:[],habits:[],mixes:[],sleep:[]};
 
   function newId(){
     return root.crypto&&crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
@@ -126,12 +126,17 @@
     if(!s)return Promise.reject(new Error('Session not found'));
     return put('sessions',Object.assign({},s,{moodAfter:mood,updatedAt:new Date().toISOString()}));
   }
-  function saveHabits(h){
-    return put('habitLogs',{id:M.dayKey(new Date()),morning:!!h.morning,evening:!!h.evening,updatedAt:new Date().toISOString()});
+  // key: 'morning', 'evening' or the id of a habit the user added.
+  function tickHabit(key,on,day){
+    var id=day||M.dayKey(new Date()),old=data.habitLogs.find(function(r){return r.id===id;})||{id:id,done:[]};
+    var rec=Object.assign({},old,{updatedAt:new Date().toISOString()});
+    if(key==='morning'||key==='evening')rec[key]=on;
+    else rec.done=old.done.filter(function(x){return x!==key;}).concat(on?[key]:[]);
+    return put('habitLogs',rec);
   }
   function habitsToday(){
     var k=M.dayKey(new Date());
-    return data.habitLogs.find(function(r){return r.id===k;})||{morning:false,evening:false};
+    return data.habitLogs.find(function(r){return r.id===k;})||{morning:false,evening:false,done:[]};
   }
 
   /* ── Migration ── */
@@ -256,7 +261,7 @@
   root.SMStore={data:data,init:init,addSession:addSession,setMoodAfter:setMoodAfter,saveSettings:saveSettings,newId:newId,
     keepActive:keepActive,readActive:readActive,dropActive:dropActive,
     save:save,remove:remove,drafts:drafts,keepDraft:keepDraft,
-    saveHabits:saveHabits,habitsToday:habitsToday,pendingLegacy:pendingLegacy,availableLegacy:availableLegacy,importLegacy:importLegacy,markLegacy:markLegacy,
+    tickHabit:tickHabit,habitsToday:habitsToday,pendingLegacy:pendingLegacy,availableLegacy:availableLegacy,importLegacy:importLegacy,markLegacy:markLegacy,
     exportBackup:exportBackup,mergeBackup:mergeBackup,replaceWithBackup:replaceWithBackup,
     getSnapshot:getSnapshot,restoreSnapshot:restoreSnapshot};
 })(window);

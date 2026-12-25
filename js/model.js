@@ -6,7 +6,7 @@
 })(typeof self!=='undefined'?self:this,function(){
   'use strict';
 
-  var SCHEMA_VERSION=2;           // version of the record shapes and of the backup file
+  var SCHEMA_VERSION=3;           // version of the record shapes and of the backup file
   var SESSION_TYPES=['guided','breathing','mandala','bodyscan','visual','grounding','pmr'];
   var MAX_SESSION_SECONDS=24*3600;
   var MAX_RECORDS=200000;
@@ -59,6 +59,7 @@
   function cleanHabitLog(r){
     if(!isObj(r)||!isDayKey(r.id))return null;
     return {id:r.id,morning:r.morning===true,evening:r.evening===true,
+      done:Array.isArray(r.done)?r.done.filter(function(x,i,l){return typeof x==='string'&&!!x&&x.length<=300&&l.indexOf(x)===i;}).slice(0,200):[],
       updatedAt:isoOrNull(r.updatedAt)||new Date(0).toISOString()};
   }
   function cleanLegacyProfile(r){
@@ -103,22 +104,58 @@
     return {id:r.id,kind:r.kind,title:text(r.title,200).trim(),day:r.day,done:r.done===true,
       felt:r.done===true?moodOrNull(r.felt):null,updatedAt:isoOrNull(r.updatedAt)||new Date(0).toISOString()};
   }
+  // perWeek: how many days a week the user aims for. An archived habit keeps its history.
+  function cleanHabit(r){
+    if(!validId(r)||!text(r.name,100).trim())return null;
+    return {id:r.id,name:text(r.name,100).trim(),perWeek:intOrNull(r.perWeek,1,7)||7,archived:r.archived===true,
+      createdAt:isoOrNull(r.createdAt)||new Date(0).toISOString(),updatedAt:isoOrNull(r.updatedAt)||new Date(0).toISOString()};
+  }
+  var SOUNDS=['rain','ocean','forest','fire','wind','night','white','pink','brown','lofi'];
+  function cleanMix(r){
+    if(!validId(r)||!text(r.name,60).trim()||!isObj(r.sounds))return null;
+    var out={id:r.id,name:text(r.name,60).trim(),sounds:{},updatedAt:isoOrNull(r.updatedAt)||new Date(0).toISOString()};
+    SOUNDS.forEach(function(s){if(finite(r.sounds[s],0.01,1))out.sounds[s]=r.sounds[s];});
+    return Object.keys(out.sounds).length?out:null;
+  }
+  var SLEEP_HABITS=['dim','noscreen','nocaffeine','sametime','move'];
+  function minuteOfDay(v){
+    var m=typeof v==='string'&&/^([01]\d|2[0-3]):([0-5]\d)$/.exec(v);
+    return m?+m[1]*60+ +m[2]:null;
+  }
+  // Minutes between going to bed and getting up, less the time awake that the user reported.
+  function sleepMinutes(r){return (minuteOfDay(r.wake)-minuteOfDay(r.bed)+1440)%1440-(r.awake||0);}
+  // id is the morning's date, so there is one record per night. All values are typed in, nothing is measured.
+  function cleanSleep(r){
+    if(!isObj(r)||!isDayKey(r.id)||minuteOfDay(r.bed)===null||minuteOfDay(r.wake)===null)return null;
+    var out={id:r.id,bed:r.bed,wake:r.wake,awake:intOrNull(r.awake,0,720)||0,rested:intOrNull(r.rested,1,5),
+      habits:known(r.habits,SLEEP_HABITS),note:text(r.note,MAX_TEXT),updatedAt:isoOrNull(r.updatedAt)||new Date(0).toISOString()};
+    return sleepMinutes(out)>0?out:null;
+  }
   function defaultSettings(){
     return {schemaVersion:SCHEMA_VERSION,goals:{stress:false,sleep:false,focus:false},
-      cues:{chime:true,vibrate:true,voice:false},cautionsRead:{box:false,'478':false,pmr:false}};
+      cues:{chime:true,vibrate:true,voice:false},cautionsRead:{box:false,'478':false,pmr:false},
+      targets:{dailyMinutes:0,weeklyDays:0},routines:{morning:[],evening:[]},favorites:[]};
   }
   function cleanSettings(r){
     var out=defaultSettings();
     if(isObj(r))['goals','cues','cautionsRead'].forEach(function(g){
       if(isObj(r[g]))Object.keys(out[g]).forEach(function(k){if(typeof r[g][k]==='boolean')out[g][k]=r[g][k];});
     });
+    var t=isObj(r)&&isObj(r.targets)?r.targets:{},v=isObj(r)&&isObj(r.routines)?r.routines:{};
+    out.targets={dailyMinutes:intOrNull(t.dailyMinutes,0,240)||0,weeklyDays:intOrNull(t.weeklyDays,0,7)||0};
+    function strings(l,max,len){
+      return Array.isArray(l)?l.map(function(x){return text(x,len).trim();}).filter(function(x,i,a){return x&&a.indexOf(x)===i;}).slice(0,max):[];
+    }
+    out.routines={morning:strings(v.morning,15,120),evening:strings(v.evening,15,120)};
+    out.favorites=strings(isObj(r)?r.favorites:null,30,40);
     return out;
   }
   // Every IndexedDB store that holds user data. A new store is added here and in store.js upgrades.
   var CLEANERS={sessions:cleanSession,habitLogs:cleanHabitLog,legacyProfiles:cleanLegacyProfile,
-    moods:cleanMood,entries:cleanEntry,activities:cleanActivity};
+    moods:cleanMood,entries:cleanEntry,activities:cleanActivity,
+    habits:cleanHabit,mixes:cleanMix,sleep:cleanSleep};
   // Stores that older backup files do not have yet, and the version that added them.
-  var ADDED_IN={moods:2,entries:2,activities:2};
+  var ADDED_IN={moods:2,entries:2,activities:2,habits:3,mixes:3,sleep:3};
 
   /* ── Legacy localStorage formats ── */
   var LEGACY=[
@@ -242,6 +279,30 @@
     return out;
   }
 
+  /* ── Summaries for the home page and the suggestions ── */
+  function addDays(d,n){return new Date(d.getFullYear(),d.getMonth(),d.getDate()+n);}
+  // Everything recorded from `days` days ago up to and including `end`.
+  function period(data,days,end){
+    var from=dayKey(addDays(end,1-days)),to=dayKey(end);
+    function inside(k){return k>=from&&k<=to;}
+    var o={seconds:0,breathing:0,sessions:0,activities:0,habitTicks:0,moodDays:0,mood:null,sleepNights:0,sleepMinutes:null},active=new Set(),moods=new Map();
+    data.sessions.forEach(function(s){
+      if(!inside(dayKey(s.endedAt)))return;
+      if(s.completed)active.add(dayKey(s.endedAt));
+      if(s.legacy)return;
+      o.seconds+=s.activeSeconds;if(s.type==='breathing')o.breathing+=s.activeSeconds;if(s.completed)o.sessions++;
+    });
+    data.moods.forEach(function(m){var k=dayKey(m.at);if(inside(k)){if(!moods.has(k))moods.set(k,[]);moods.get(k).push(m.mood);}});
+    data.activities.forEach(function(a){if(a.done&&inside(a.day))o.activities++;});
+    data.habitLogs.forEach(function(h){if(inside(h.id))o.habitTicks+=h.done.length+(h.morning?1:0)+(h.evening?1:0);});
+    var sum=0;
+    data.sleep.forEach(function(s){if(inside(s.id)){o.sleepNights++;sum+=sleepMinutes(s);}});
+    if(o.sleepNights)o.sleepMinutes=Math.round(sum/o.sleepNights);
+    o.activeDays=active.size;o.moodDays=moods.size;
+    if(moods.size){var t=0;moods.forEach(function(l){t+=l.reduce(function(a,b){return a+b;},0)/l.length;});o.mood=Math.round(t/moods.size*10)/10;}
+    return o;
+  }
+
   // One item per day, oldest first. A day without a record has mood null, never a guess.
   function moodDays(moods,days,now){
     var by=new Map(),out=[],d=new Date(now||new Date());
@@ -273,7 +334,7 @@
   }
 
   return {FEELINGS:FEELINGS,TRIGGERS:TRIGGERS,ENTRY_FIELDS:ENTRY_FIELDS,ACTIVITY_KINDS:ACTIVITY_KINDS,MAX_TEXT:MAX_TEXT,
-    moodDays:moodDays,mentionsSelfHarm:mentionsSelfHarm,SCHEMA_VERSION:SCHEMA_VERSION,CLEANERS:CLEANERS,LEGACY:LEGACY,dayKey:dayKey,crc32:crc32,
+    SOUNDS:SOUNDS,SLEEP_HABITS:SLEEP_HABITS,sleepMinutes:sleepMinutes,period:period,addDays:addDays,moodDays:moodDays,mentionsSelfHarm:mentionsSelfHarm,SCHEMA_VERSION:SCHEMA_VERSION,CLEANERS:CLEANERS,LEGACY:LEGACY,dayKey:dayKey,crc32:crc32,
     cleanSettings:cleanSettings,defaultSettings:defaultSettings,readLegacy:readLegacy,countsOf:countsOf,
     makeBackup:makeBackup,parseBackup:parseBackup,planMerge:planMerge,stats:stats};
 });

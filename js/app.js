@@ -6,10 +6,12 @@ function esc(v){return String(v).replace(/[&<>"']/g,function(c){return {'&':'&am
 function fmtMinutes(sec){return sec<600?String(Math.round(sec/6)/10):String(Math.floor(sec/60));}
 function fmtDuration(sec){return sec<60?sec+' ث':fmtMinutes(sec)+' د';}
 function fmtDate(v){return new Date(v).toLocaleDateString('ar');}
-function notice(msg,isError){
+// action: an optional extra button, {label,run}.
+function notice(msg,isError,action){
   var n=document.getElementById('notice');
   n.textContent='';
   var t=document.createElement('span');t.textContent=msg;n.appendChild(t);
+  if(action){var a=document.createElement('button');a.className='btn btn-o';a.textContent=action.label;a.onclick=function(){n.hidden=true;action.run();};n.appendChild(a);}
   var x=document.createElement('button');x.className='btn btn-s';x.textContent='حسناً';x.onclick=function(){n.hidden=true;};n.appendChild(x);
   n.classList.toggle('err',!!isError);n.hidden=false;
 }
@@ -27,82 +29,65 @@ function storageProblem(kind){
 /* ─────────────────────────────────────
    ROUTER
 ───────────────────────────────────── */
-var PAGE = 'home';
-function go(p){
+var PAGE='home';
+// Pages reached from "المزيد" light up that button in the bottom bar.
+var UNDER_MORE=['sounds','sleep','progress','profile','help'];
+var PAGES={home:pgHome,breathe:pgBreathe,meditate:pgMeditate,mind:pgMind,more:pgMore,sounds:pgSounds,sleep:pgSleep,progress:pgProgress,profile:pgProfile,session:pgSession,help:pgHelp};
+// back: true when the phone's back button asked for this page, so no new history step is made.
+function go(p,back){
   // Leaving a session pauses it, so nothing runs behind another page.
   if(p!=='session')engine.pause();
   if(p==='session'&&!engine.info()&&!ENDED)p='home';
   if(p!=='session')ENDED=null;
+  if(!PAGES[p])p='home';
   PAGE=p;
-  document.querySelectorAll('.nbtn').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-p')===p);});
+  if(!back)remember();
+  var lit=p==='session'?(SV&&SV.type==='breathing'?'breathe':'meditate'):UNDER_MORE.indexOf(p)>=0?'more':p;
+  document.querySelectorAll('.nbtn').forEach(function(b){
+    var on=b.getAttribute('data-p')===lit;
+    b.classList.toggle('on',on);
+    if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
+  });
   var root=document.getElementById('root');
-  if(!root)return;
-  var html='';
-  if(p==='home')    html=pgHome();
-  else if(p==='breathe')  html=pgBreathe();
-  else if(p==='meditate') html=pgMeditate();
-  else if(p==='sounds')   html=pgSounds();
-  else if(p==='sleep')    html=pgSleep();
-  else if(p==='progress') html=pgProgress();
-  else if(p==='profile')  html=pgProfile();
-  else if(p==='session')  html=pgSession();
-  else if(p==='help')     html=pgHelp();
-  else if(p==='mind')     html=pgMind();
-  else html=pgHome();
-  root.innerHTML=html;
+  root.innerHTML=PAGES[p]();
   root.classList.toggle('mind',p==='mind');
   root.style.animation='none';
   root.offsetHeight; // reflow
-  root.style.animation='fadeup .4s ease both';
+  root.style.animation='';
   bindPage(p);
   showBar();
   window.scrollTo(0,0);
+}
+// The phone's back button moves between pages instead of closing the app.
+function remember(){
+  var st={p:PAGE,view:MIND.view,kind:MIND.kind},old=history.state;
+  if(old&&old.p===st.p&&(st.p!=='mind'||old.view===st.view&&old.kind===st.kind))return;
+  if(old&&old.p)history.pushState(st,'');else history.replaceState(st,'');
+}
+window.addEventListener('popstate',function(e){
+  var st=e.state;if(!st||!st.p)return;
+  if(st.p==='mind'){MIND={view:st.view||'hub',kind:st.kind,edit:null};FORM=null;}
+  go(st.p,true);
+});
+// Opens an exercise or a tool by its short name, such as 'b:basic', 'g:breath', 'calm:pmr' or 'mind:mood'.
+function openTarget(t){
+  var a=t.split(':'),k=a[0],id=a[1];
+  if(k==='b'&&byId(BREATHS,id)){PICK.breath=id;go('breathe');}
+  else if(k==='g'&&byId(GUIDED,id)){PICK.tab='guided';PICK.guided=id;go('meditate');}
+  else if(k==='calm'&&byId(CALMING,id)){PICK.tab='calm';PICK.calm=id;go('meditate');}
+  else if(k==='v'&&byId(SCENES,id)){PICK.tab='visual';PICK.scene=id;go('meditate');}
+  else if(k==='m'&&(id==='mandala'||id==='body')){PICK.tab=id;go('meditate');}
+  else if(k==='mind'){if(FORMS[id])openMind('entry',id);else openMind(id);}
+  else go(k);
+}
+function targetName(t){
+  var a=t.split(':'),list={b:BREATHS,g:GUIDED,calm:CALMING,v:SCENES}[a[0]],x=list&&byId(list,a[1]);
+  return x?(x.icon?x.icon+' ':'')+(a[0]==='v'?'تخيّل: ':'')+x.name:t==='m:mandala'?MANDALA.name:t==='m:body'?BODYSCAN.name:null;
 }
 
 /* ─────────────────────────────────────
    PAGES HTML
 ───────────────────────────────────── */
-function legacyLine(st){
-  if(!st.legacySessions&&!st.legacyMinutes)return '';
-  return '<p style="margin-top:.4rem;font-size:.78rem;color:var(--dim)">سجل قديم: '+st.legacyMinutes+' دقيقة معلنة في '+st.legacySessions+' جلسة، ومدتها الفعلية غير معروفة</p>';
-}
-function pgHome(){
-  var st=SMModel.stats(D);
-  var pct=Math.min(100,((st.activeSeconds/60)%600)/6);
-  return '<div class="grid2">'
-    +'<div class="card"><span class="lbl">إحصائياتك</span>'
-    +'<div class="statnum">'+fmtMinutes(st.activeSeconds)+'</div>'
-    +'<span style="color:var(--dim);font-size:.82rem">دقيقة فعلية</span>'
-    +'<div class="pbar"><div class="pfill" style="width:'+pct+'%"></div></div>'
-    +'<p style="margin-top:.5rem;font-size:.85rem">🔥 <b>'+st.streak+'</b> يوم متواصل &nbsp;|&nbsp; 🧘 <b>'+st.sessions+'</b> جلسة</p>'
-    +legacyLine(st)
-    +'</div>'
-    +'<div class="card"><span class="lbl">اليوم</span>'
-    +'<p style="color:var(--dim);font-size:.85rem;margin-bottom:.8rem">تدربت <b style="color:var(--primary)">'+fmtMinutes(st.todaySeconds)+'</b> دقيقة اليوم</p>'
-    +'<button class="btn btn-o" onclick="go(\'breathe\')">ابدأ تمرين تنفس</button> <button class="btn btn-s" onclick="openMind(\'mood\')">سجّل مزاجك</button>'
-    +'</div></div>'
-    +'<div class="card"><span class="lbl">اقتراح بحسب مزاجك</span>'
-    +'<div class="mrow" id="hmood">'
-    +['😰 قلق','😔 حزين','😐 محايد','🙂 بخير','😌 هادئ'].map(function(m){
-      return '<button class="mbtn" onclick="suggestMood(this,\''+m+'\')" >'+m+'</button>';
-    }).join('')
-    +'</div><div id="msugg" style="margin-top:.7rem;font-size:.85rem;color:var(--dim)"></div>'
-    +'</div>';
-}
-function suggestMood(el,m){
-  document.querySelectorAll('#hmood .mbtn').forEach(function(b){b.classList.remove('on');});
-  el.classList.add('on');
-  var mp={
-    '😰 قلق':['قد يساعدك التأريض بالحواس، أو تنفس هادئ بلا حبس للنفس.','mind','افتح التهدئة'],
-    '😔 حزين':['خذ وقتك. يمكنك سماع صوت هادئ، أو التواصل مع شخص تثق به.','sounds','افتح الأصوات'],
-    '😐 محايد':['جلسة قصيرة لملاحظة النفس قد تناسبك.','meditate','افتح التأمل'],
-    '🙂 بخير':['يمكنك تجربة تأمل الامتنان.','meditate','افتح التأمل'],
-    '😌 هادئ':['وقت مناسب لتأمل المندالا، أو لتركه كما هو.','meditate','افتح التأمل']
-  }[m];
-  document.getElementById('msugg').innerHTML='<p style="margin-bottom:.6rem">💡 '+mp[0]+' هذا اقتراح عام فقط.</p><button class="btn btn-o" onclick="go(\''+mp[1]+'\')">'+mp[2]+'</button>'
-    +(m==='😰 قلق'||m==='😔 حزين'?' <button class="btn btn-s" onclick="go(\'help\')">أحتاج مساعدة</button>':'');
-}
-
 function pgSounds(){
   var tracks=[['rain','🌧️','مطر'],['ocean','🌊','بحر'],['forest','🌿','غابة'],['fire','🔥','نار'],['wind','🍃','ريح'],['night','🌙','ليل'],['white','〰️','أبيض'],['brown','🟤','بني'],['lofi','🎸','لوفي']];
   var rows=tracks.map(function(t){
@@ -152,81 +137,36 @@ function pgSleep(){
     +'</div>';
 }
 
-function pgProgress(){
-  var st=SMModel.stats(D),hb=SMStore.habitsToday();
-  var rows=D.sessions.slice(-10).reverse().map(function(m){
-    var b=m.moodBefore,a=m.moodAfter,both=b!==null&&a!==null,ch=both?a-b:0;
-    var ar=ch>0?'↑':ch<0?'↓':'→',cl=ch>0?'var(--primary)':ch<0?'#f87171':'var(--dim)';
-    var mood=both?b+' '+ar+' '+a:b!==null?'قبل: '+b:a!==null?'بعد: '+a:'—';
-    return '<div style="display:flex;justify-content:space-between;gap:.5rem;padding:.38rem 0;border-bottom:1px solid var(--border);font-size:.82rem">'
-      +'<span style="color:var(--dim)">'+fmtDate(m.endedAt)+'</span><span>'+(m.legacy?'تأمل قديم':esc(m.title))+'</span><span>'+mood+'</span><span style="color:'+cl+'">'
-      +(m.legacy?m.declaredMinutes+' د (معلنة)':fmtDuration(m.activeSeconds)+(m.completed?'':' (لم تكتمل)'))+'</span></div>';
-  }).join('')||'<p style="color:var(--dim);text-align:center;font-size:.82rem">لا توجد جلسات بعد</p>';
-  return '<div class="grid2">'
-    +'<div class="card tc"><span class="lbl">إجمالي</span><div class="statnum">'+fmtMinutes(st.activeSeconds)+'</div><span style="color:var(--dim);font-size:.78rem">دقيقة فعلية</span>'+legacyLine(st)+'</div>'
-    +'<div class="card tc"><span class="lbl">التواصل</span><div style="font-size:2rem">🔥</div><div class="statnum">'+st.streak+'</div><span style="color:var(--dim);font-size:.78rem">يوم متواصل</span></div>'
-    +'</div>'
-    +'<div class="card"><span class="lbl">آخر الجلسات</span>'+rows+'</div>'
-    +'<div class="card"><span class="lbl">عادات اليوم</span>'
-    +'<div class="habrow"><span>☀️ روتين صباحي</span><input type="checkbox" id="hm" '+(hb.morning?'checked':'')+'></div>'
-    +'<div class="habrow"><span>🌙 روتين مسائي</span><input type="checkbox" id="he" '+(hb.evening?'checked':'')+'></div>'
-    +'<button class="btn btn-s" id="savehab" style="width:100%;margin-top:.7rem">حفظ العادات</button>'
-    +'</div>';
-}
-
-function pgProfile(){
-  var st=SMModel.stats(D),g=D.settings.goals;
-  return '<div class="card tc">'
-    +'<p style="font-size:2.5rem">👤</p>'
-    +'<div style="display:flex;justify-content:space-around">'
-    +'<div><div class="statnum" style="font-size:1.4rem">'+st.sessions+'</div><div style="font-size:.72rem;color:var(--dim)">جلسة</div></div>'
-    +'<div><div class="statnum" style="font-size:1.4rem">'+fmtMinutes(st.activeSeconds)+'</div><div style="font-size:.72rem;color:var(--dim)">دقيقة فعلية</div></div>'
-    +'<div><div class="statnum" style="font-size:1.4rem">'+st.streak+'</div><div style="font-size:.72rem;color:var(--dim)">يوم🔥</div></div>'
-    +'</div>'+legacyLine(st)+'</div>'
-    +'<div class="card"><span class="lbl">أهدافي</span>'
-    +'<label><input type="checkbox" id="gs" '+(g.stress?'checked':'')+'>تقليل التوتر والقلق</label>'
-    +'<label><input type="checkbox" id="gsl" '+(g.sleep?'checked':'')+'>تحسين جودة النوم</label>'
-    +'<label><input type="checkbox" id="gf" '+(g.focus?'checked':'')+'>زيادة التركيز</label>'
-    +'<button class="btn btn-s" id="savegoals" style="width:100%;margin-top:.7rem">حفظ الأهداف</button>'
-    +'</div>'
-    +backupCard();
-}
-
 /* ─────────────────────────────────────
    BIND PAGE EVENTS
 ───────────────────────────────────── */
 function savedLabel(btn,label){btn.textContent='✓ تم';setTimeout(function(){btn.textContent=label;},1500);}
 function bindPage(p){
+  document.querySelectorAll('#root [data-to]').forEach(function(b){b.onclick=function(){openTarget(b.getAttribute('data-to'));};});
+  if(p==='home') bindHome();
   if(p==='breathe'||p==='meditate') bindSetup(p);
   if(p==='session') bindSession();
   if(p==='mind') bindMind();
   if(p==='sounds') bindSounds();
   if(p==='sleep') bindSleep();
-  if(p==='progress'){
-    var sh=document.getElementById('savehab');
-    if(sh)sh.onclick=function(){
-      SMStore.saveHabits({morning:document.getElementById('hm').checked,evening:document.getElementById('he').checked})
-        .then(function(){savedLabel(sh,'حفظ العادات');},saveFailed);
-    };
-  }
-  if(p==='profile'){
-    var sg=document.getElementById('savegoals');
-    if(sg)sg.onclick=function(){
-      SMStore.saveSettings({goals:{stress:document.getElementById('gs').checked,sleep:document.getElementById('gsl').checked,focus:document.getElementById('gf').checked}})
-        .then(function(){savedLabel(sg,'حفظ الأهداف');},saveFailed);
-    };
-    bindBackup();
-  }
+  if(p==='progress') bindProgress();
+  if(p==='profile') bindProfile();
 }
 
 /* ─────────────────────────────────────
-   STARS
+   STARS: drawn once and dimmed with CSS, so an idle screen costs almost nothing
 ───────────────────────────────────── */
 (function(){
-  var c=document.getElementById('starCanvas'),ctx=c.getContext('2d'),stars=[];
-  function resize(){c.width=window.innerWidth;c.height=window.innerHeight;stars=[];for(var i=0;i<180;i++)stars.push({x:Math.random()*c.width,y:Math.random()*c.height,r:Math.random()*1.1+.2,a:Math.random()*Math.PI*2,sp:.003+Math.random()*.006});}
-  window.addEventListener('resize',resize);resize();
-  (function draw(){ctx.clearRect(0,0,c.width,c.height);stars.forEach(function(s){s.a+=s.sp;ctx.beginPath();ctx.arc(s.x,s.y,s.r,0,Math.PI*2);ctx.fillStyle='rgba(190,220,215,'+(0.15+.45*Math.abs(Math.sin(s.a)))+')';ctx.fill();});requestAnimationFrame(draw);})();
+  var c=document.getElementById('starCanvas'),ctx=c.getContext('2d'),w=0;
+  function draw(){
+    if(window.innerWidth===w)return; // the address bar changes only the height
+    w=c.width=window.innerWidth;c.height=Math.max(window.innerHeight,screen.height);
+    for(var i=0;i<180;i++){
+      ctx.beginPath();ctx.arc(Math.random()*c.width,Math.random()*c.height,Math.random()*1.1+.2,0,Math.PI*2);
+      ctx.fillStyle='rgba(190,220,215,'+(.15+.45*Math.random())+')';ctx.fill();
+    }
+  }
+  window.addEventListener('resize',draw);draw();
 })();
 
 /* ─────────────────────────────────────
@@ -243,6 +183,7 @@ document.getElementById('helpbtn').onclick=function(){go('help');};
 /* ─────────────────────────────────────
    INIT
 ───────────────────────────────────── */
+history.replaceState(null,''); // a reload starts a new trail for the back button
 SMStore.init(storageProblem).then(recoverSession).then(startMigration).catch(function(){
   notice('تعذر فتح مخزن البيانات. يمكنك استخدام التمارين، لكن لن يُحفظ أي تقدم الآن.',true);
   go('home');
