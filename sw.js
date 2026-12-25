@@ -1,7 +1,7 @@
 /* Keeps a copy of the app's own files, so it opens without internet. It never touches the user's records:
    those are in IndexedDB and localStorage, which this file does not open.
    VERSION and FILES are written by tools/stamp.js. Run it after changing any app file. */
-var VERSION='562f77780433';
+var VERSION='53bd9025d01a';
 var FILES=["./","manifest.webmanifest","css/app.css","fonts/amiri-arabic-400-normal.woff2","fonts/amiri-latin-400-normal.woff2","fonts/fonts.css","fonts/tajawal-arabic-400-normal.woff2","fonts/tajawal-arabic-500-normal.woff2","fonts/tajawal-arabic-700-normal.woff2","fonts/tajawal-latin-400-normal.woff2","fonts/tajawal-latin-500-normal.woff2","fonts/tajawal-latin-700-normal.woff2","icons/icon-192.png","icons/icon-512.png","icons/icon-maskable-512.png","icons/icon.svg","js/app.js","js/backup.js","js/exercises.js","js/insights.js","js/mind-content.js","js/mind.js","js/model.js","js/noise.js","js/pages.js","js/pwa.js","js/scenes.js","js/session-ui.js","js/session.js","js/sleep-log.js","js/sound.js","js/store.js"];
 var PREFIX='serenmind-',CACHE=PREFIX+VERSION;
 

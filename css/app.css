@@ -208,6 +208,7 @@ textarea::placeholder,.ta input::placeholder{color:#8aa8a6;}
 .sbtns{flex-wrap:wrap;}
 .dots{display:flex;justify-content:space-between;margin:.3rem 0 .9rem;}
 .dot{text-align:center;font-size:.8rem;}
+.dot small{font-size:.8rem;}
 .dot i{display:flex;align-items:center;justify-content:center;width:2rem;height:2rem;margin-bottom:.2rem;border-radius:50%;border:1px solid var(--dim);font-style:normal;}
 .dot.on i{background:var(--primary);border-color:var(--primary);color:#071010;}
 .rec p{margin:.2rem 0 .6rem;}

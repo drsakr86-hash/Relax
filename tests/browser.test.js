@@ -511,3 +511,26 @@ test('years of data: pages stay quick on a slow processor',async t=>{
   t.diagnostic('ms at 4x slower: '+JSON.stringify(ms));
   for(const v in ms)assert.ok(ms[v]<700,v+' took '+ms[v]+' ms');
 });
+
+test('text is readable against its background and every control has a name',async t=>{
+  const p=await open(t);const seen={};
+  await p.evaluate(()=>Promise.all([SMStore.save('moods',{mood:2,feelings:['sad'],triggers:['work'],note:'x'}),SMStore.save('habits',{name:'مشي'}),SMStore.save('sleep',{id:dayFrom(0),bed:'23:00',wake:'07:00'}),SMStore.save('activities',{title:'x',kind:'enjoy',day:dayFrom(0),done:false})]));
+  for(const v of['home','breathe','meditate','mind','mind:mood','mind:thought','mind:activity','more','sounds','sleep','progress','profile','help']){
+    const bad=await p.evaluate(v=>{
+      openTarget(v);document.getAnimations().forEach(a=>a.finish&&a.effect.getTiming().iterations!==Infinity&&a.finish());
+      const rgb=s=>(s.match(/[\d.]+/g)||[0,0,0,0]).map(Number),lum=c=>{const f=c.map(x=>(x/=255)<=.03928?x/12.92:((x+.055)/1.055)**2.4);return .2126*f[0]+.7152*f[1]+.0722*f[2];},out=[];
+      const back=e=>{const l=[];for(;e;e=e.parentElement){const c=rgb(getComputedStyle(e).backgroundColor);l.push(c);if(c.length<4||c[3]===1)break;}return l.reverse().reduce((b,c)=>b.map((x,i)=>x*(1-(c[3]??1))+c[i]*(c[3]??1)),[7,9,15]);};
+      for(const e of document.querySelectorAll('.top *,.nav *,#root *,.foot *')){
+        if(!e.getClientRects().length)continue;
+        if([...e.childNodes].some(n=>n.nodeType===3&&/[\p{L}\p{N}]/u.test(n.data))){
+          const a=lum(rgb(getComputedStyle(e).color).slice(0,3)),b=lum(back(e)),k=(Math.max(a,b)+.05)/(Math.min(a,b)+.05),size=parseFloat(getComputedStyle(e).fontSize);
+          if(k<4.5)out.push(e.className+' '+e.textContent.slice(0,20)+' '+k.toFixed(1));if(size<11)out.push('small '+size+' '+e.className);
+        }
+        if(/^(BUTTON|INPUT|SELECT|TEXTAREA)$/.test(e.tagName)&&!(e.getAttribute('aria-label')||e.textContent.trim()||e.labels?.length&&e.labels[0].textContent.trim()))out.push('no name '+e.id);
+      }
+      return out;
+    },v);
+    if(bad.length)seen[v]=bad;
+  }
+  assert.deepEqual(seen,{});
+});
