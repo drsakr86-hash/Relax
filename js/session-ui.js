@@ -2,7 +2,7 @@
 var engine=SMSession.create({now:Date.now,setTimer:function(f,ms){return setTimeout(f,ms);},clearTimer:function(id){clearTimeout(id);}});
 var SV=null;        // the session on screen: {id,type,name,view,total,moodBefore}
 var ENDED=null;     // the summary shown after it: {name,completed,activeSeconds,saved,id}
-var PICK={breath:'basic',tab:'guided',guided:'breath',scene:'beach',mins:{},mood:null};
+var PICK={breath:'basic',tab:'guided',guided:'breath',calm:'ground',scene:'beach',mins:{},mood:null};
 var wake=null,visRaf=null,lastKept=0;
 var CALM=window.matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -18,7 +18,7 @@ function setupHtml(key,ex){
   var m=minutesFor(key,ex),max=ex.max||60;
   return '<div class="field"><span>المدة بالدقائق</span><div class="tpres">'
     +ex.mins.map(function(n){return '<button class="tp'+(n===m?' on':'')+'" data-min="'+n+'" aria-pressed="'+(n===m)+'">'+n+'</button>';}).join('')
-    +'<input type="number" id="cmin" min="1" max="'+max+'" inputmode="numeric" aria-label="مدة أخرى بالدقائق، من 1 إلى '+max+'" placeholder="أخرى"'+(ex.mins.indexOf(m)<0?' value="'+m+'"':'')+'></div></div>'
+    +(ex.fixed?'':'<input type="number" id="cmin" min="1" max="'+max+'" inputmode="numeric" aria-label="مدة أخرى بالدقائق، من 1 إلى '+max+'" placeholder="أخرى"'+(ex.mins.indexOf(m)<0?' value="'+m+'"':'')+'>')+'</div></div>'
     +'<div class="field"><span>كيف تشعر الآن؟ (اختياري، 1 سيئ و5 جيد)</span><div class="mrow">'
     +[1,2,3,4,5].map(function(n){return '<button class="mbtn'+(PICK.mood===n?' on':'')+'" data-mood="'+n+'" aria-pressed="'+(PICK.mood===n)+'">'+n+'</button>';}).join('')+'</div></div>'
     +'<button class="btn btn-g wide" id="xstart">ابدأ</button>';
@@ -29,8 +29,8 @@ function pgBreathe(){
   return '<div class="card"><span class="lbl">تمرين التنفس</span>'+chips(BREATHS,ex.id,'data-breath')
     +'<p class="how">'+ex.how+'</p>'+cautionList(ex.cautions)+setupHtml('b:'+ex.id,ex)+'</div>';
 }
-var MED_TABS=[{id:'guided',icon:'📖',name:'موجه'},{id:'mandala',icon:'🔮',name:'مندالا'},{id:'body',icon:'🧘',name:'مسح الجسم'},{id:'visual',icon:'🌅',name:'تخيّل'}];
-// The meditation picked on the page, in one shape for all four tabs.
+var MED_TABS=[{id:'guided',icon:'📖',name:'موجه'},{id:'mandala',icon:'🔮',name:'مندالا'},{id:'body',icon:'🧘',name:'مسح الجسم'},{id:'visual',icon:'🌅',name:'تخيّل'},{id:'calm',icon:'🍃',name:'تهدئة'}];
+// The meditation picked on the page, in one shape for all tabs.
 function pickedMeditation(){
   if(PICK.tab==='mandala')return {key:'mandala',ex:MANDALA,type:'mandala',view:'mandala',name:MANDALA.name,lines:MANDALA.lines};
   if(PICK.tab==='body')return {key:'body',ex:BODYSCAN,type:'bodyscan',view:'body',name:BODYSCAN.name,lines:BODYSCAN.lines};
@@ -38,15 +38,17 @@ function pickedMeditation(){
     var sc=byId(SCENES,PICK.scene);
     return {key:'visual',ex:{mins:[2,5,10]},type:'visual',view:'scene',scene:sc.id,name:'تخيّل: '+sc.name,lines:[sc.first].concat(SCENE_LINES)};
   }
-  var g=byId(GUIDED,PICK.guided);
-  return {key:'g:'+g.id,ex:g,type:'guided',view:'text',name:g.name,lines:g.lines};
+  var g=PICK.tab==='calm'?byId(CALMING,PICK.calm):byId(GUIDED,PICK.guided);
+  return {key:'g:'+g.id,ex:g,type:g.type||'guided',view:'text',name:g.name,lines:g.lines,phases:g.phases};
 }
 function pgMeditate(){
   var p=pickedMeditation();
   var goal=PICK.tab==='visual'?'تخيّل مكان هادئ بتفاصيله. إن أزعجك المشهد فاختر غيره.':p.ex.goal;
   return '<div class="card"><span class="lbl">التأمل</span>'+chips(MED_TABS,PICK.tab,'data-mt')
-    +(PICK.tab==='guided'?chips(GUIDED,PICK.guided,'data-guided'):PICK.tab==='visual'?chips(SCENES,PICK.scene,'data-sc'):'')
-    +'<p class="how">'+goal+'</p><ul class="care"><li>'+MEDITATION_NOTE+'</li></ul>'+setupHtml(p.key,p.ex)+'</div>';
+    +(PICK.tab==='guided'?chips(GUIDED,PICK.guided,'data-guided'):PICK.tab==='visual'?chips(SCENES,PICK.scene,'data-sc'):PICK.tab==='calm'?chips(CALMING,PICK.calm,'data-calmex'):'')
+    +'<p class="how">'+goal+'</p>'+(p.ex.level?'<p class="how"><b>المستوى:</b> '+p.ex.level+'<br><b>قد يفيدك في:</b> '+p.ex.benefit+'</p>':'')
+    +cautionList((p.ex.cautions||[]).concat(MEDITATION_NOTE))+setupHtml(p.key,p.ex)+'</div>'
+    +evidenceHtml(p.ex.evidence||'mindful');
 }
 function bindSetup(page){
   var key,ex,root=document.getElementById('root');
@@ -61,12 +63,13 @@ function bindSetup(page){
   on('data-breath',function(v){PICK.breath=v;});
   on('data-mt',function(v){PICK.tab=v;});
   on('data-guided',function(v){PICK.guided=v;});
+  on('data-calmex',function(v){PICK.calm=v;});
   on('data-sc',function(v){PICK.scene=v;});
   on('data-min',function(v){PICK.mins[key]=+v;});
   on('data-mood',function(v){PICK.mood=PICK.mood===+v?null:+v;});
   // No redraw here: the box loses focus as "ابدأ" is pressed, and redrawing would swallow that press.
   var box=document.getElementById('cmin');
-  box.oninput=function(){
+  if(box)box.oninput=function(){
     var n=Math.round(+box.value);
     PICK.mins[key]=n?Math.min(ex.max||60,Math.max(1,n)):ex.mins[0];
     root.querySelectorAll('[data-min]').forEach(function(b){
@@ -74,10 +77,10 @@ function bindSetup(page){
       b.classList.toggle('on',same);b.setAttribute('aria-pressed',same);
     });
   };
-  box.onchange=function(){if(box.value)box.value=PICK.mins[key];};
+  if(box)box.onchange=function(){if(box.value)box.value=PICK.mins[key];};
   document.getElementById('xstart').onclick=function(){
     if(engine.info()){notice('لديك جلسة لم تنتهِ بعد. تابعها أو أنهها أولاً.');return;}
-    if(page==='breathe'&&(ex.gate==='always'||ex.gate==='once'&&!D.settings.cautionsRead[ex.id]))askCautions(ex);
+    if(ex.gate==='always'||ex.gate==='once'&&!D.settings.cautionsRead[ex.id])askCautions(page,ex);
     else startPicked(page);
   };
 }
@@ -86,21 +89,21 @@ function redraw(page){
   document.getElementById('root').innerHTML=page==='breathe'?pgBreathe():pgMeditate();
   bindSetup(page);
 }
-function askCautions(ex){
+function askCautions(page,ex){
   document.getElementById('root').innerHTML='<div class="card"><h2 tabindex="-1" id="ctitle">قبل أن تبدأ: '+ex.name+'</h2>'
-    +'<p class="how">'+ex.how+'</p>'+cautionList(ex.cautions)
+    +'<p class="how">'+(ex.how||ex.goal)+'</p>'+cautionList(ex.cautions)
     +'<button class="btn btn-g wide" id="cok">قرأت ذلك وأريد البدء</button>'
-    +'<button class="btn btn-s wide" id="calt">أفضّل التنفس الطبيعي</button><button class="btn btn-s wide" id="cno">رجوع</button></div>';
+    +'<button class="btn btn-s wide" id="calt">'+(page==='breathe'?'أفضّل التنفس الطبيعي':'أفضّل الاسترخاء دون شد')+'</button><button class="btn btn-s wide" id="cno">رجوع</button></div>';
   document.getElementById('ctitle').focus({preventScroll:true});window.scrollTo(0,0);
   document.getElementById('cok').onclick=function(){
     if(ex.gate==='once'){
       var read=Object.assign({},D.settings.cautionsRead);read[ex.id]=true;
       SMStore.saveSettings({cautionsRead:read}).catch(function(){}); // asked again next time
     }
-    startPicked('breathe');
+    startPicked(page);
   };
-  document.getElementById('calt').onclick=function(){PICK.breath='natural';go('breathe');};
-  document.getElementById('cno').onclick=function(){go('breathe');};
+  document.getElementById('calt').onclick=function(){if(page==='breathe')PICK.breath='natural';else PICK.calm='relax';go(page);};
+  document.getElementById('cno').onclick=function(){go(page);};
 }
 
 /* ── Running ── */
@@ -115,8 +118,9 @@ function startPicked(page){
   }else{
     var p=pickedMeditation();
     secs=minutesFor(p.key,p.ex)*60;
-    line=SMSession.lines(p.lines,secs);
-    spec={type:p.type,view:p.view,name:p.name,scene:p.scene,count:p.lines.length};
+    if(p.phases)secs=SMSession.wholeRounds(p.phases,secs);
+    line=p.phases?SMSession.phases(p.phases):SMSession.lines(p.lines,secs);
+    spec={type:p.type,view:p.view,name:p.name,scene:p.scene,count:p.phases?0:p.lines.length,quiet:p.ex.quiet};
   }
   SV=Object.assign(spec,{id:SMStore.newId(),moodBefore:PICK.mood});
   ENDED=null;PICK.mood=null;lastKept=0;
@@ -137,7 +141,7 @@ function pgSession(){
     +'<div class="pbar"><div class="pfill" id="sfill" style="width:0"></div></div>'
     +'<p>المتبقي <b id="sleft"></b></p><p id="sstate" role="status"></p>'
     +'<div class="sbtns"><button class="btn btn-g" id="spause"></button><button class="btn btn-s" id="sstopx">إنهاء</button></div>'
-    +'<div class="cues"><label><input type="checkbox" id="qchime"> نغمة عند كل خطوة</label><label><input type="checkbox" id="qvibrate"> اهتزاز</label>'
+    +'<div class="cues">'+(SV.quiet?'<p>هذه الجلسة بلا نغمات ولا اهتزاز.</p>':'<label><input type="checkbox" id="qchime"> نغمة عند كل خطوة</label><label><input type="checkbox" id="qvibrate"> اهتزاز</label>')
     +'<label><input type="checkbox" id="qvoice"> قراءة النص بصوت الهاتف</label><p id="qnote"></p></div></div>';
 }
 function bindSession(){
@@ -148,6 +152,7 @@ function bindSession(){
   document.getElementById('sstopx').onclick=function(){engine.stop();};
   ['chime','vibrate','voice'].forEach(function(k){
     var el=document.getElementById('q'+k);
+    if(!el)return;
     el.checked=D.settings.cues[k];
     el.onchange=function(){
       var c=Object.assign({},D.settings.cues);c[k]=el.checked;
@@ -261,9 +266,9 @@ function recoverSession(){
 
 /* ── Cues, voice, screen ── */
 function cue(text,freq){
-  var c=D.settings.cues;
-  if(c.chime)try{chime(freq);}catch(e){}
-  if(c.vibrate&&navigator.vibrate)navigator.vibrate(60);
+  var c=D.settings.cues,loud=!(SV&&SV.quiet); // a pre-sleep session never rings or shakes the phone
+  if(c.chime&&loud)try{chime(freq);}catch(e){}
+  if(c.vibrate&&loud&&navigator.vibrate)navigator.vibrate(60);
   if(c.voice)speak(text);
 }
 // Only voices stored on the phone, so no text is sent to a server.

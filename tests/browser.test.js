@@ -5,6 +5,7 @@ const {chromium}=require('playwright');
 const M=require('../js/model.js');
 const ROOT=path.join(__dirname,'..'),TYPES={'.html':'text/html','.js':'text/javascript','.css':'text/css'};
 const iso='2026-06-02T10:00:00.000Z';
+const NONE={sessions:0,habitLogs:0,legacyProfiles:0,moods:0,entries:0,activities:0};
 let server,browser,base;
 
 test.before(async()=>{
@@ -45,9 +46,9 @@ const fileWith=n=>JSON.stringify(M.makeBackup({settings:{goals:{focus:true}},hab
 
 test('first start is empty, needs no account and has no errors',async t=>{
   const p=await open(t);
-  for(const n of['home','breathe','meditate','sounds','sleep','progress','profile'])await tab(p,n);
+  for(const n of['home','breathe','meditate','mind','sounds','sleep','progress','profile'])await tab(p,n);
   assert.deepEqual(p.errors,[]);assert.equal(await p.$('input[type=password]'),null);
-  assert.deepEqual(await counts(p),{sessions:0,habitLogs:0,legacyProfiles:0});
+  assert.deepEqual(await counts(p),{...NONE});
 });
 
 test('one old profile moves by itself, once, and old keys are untouched',async t=>{
@@ -57,7 +58,7 @@ test('one old profile moves by itself, once, and old keys are untouched',async t
   assert.match(await p.textContent('#notice'),/عدد الجلسات: 5\./);
   assert.match(await p.textContent('#root'),/50 دقيقة معلنة في 5 جلسة/);
   await load(p);await load(p);
-  assert.deepEqual(await counts(p),{sessions:5,habitLogs:0,legacyProfiles:2});
+  assert.deepEqual(await counts(p),{...NONE,sessions:5,legacyProfiles:2});
   const after=await dump(p);for(const k in ls)assert.equal(after[k],ls[k],k);
   assert.ok(!(await p.evaluate(()=>SMStore.exportBackup().then(JSON.stringify))).includes('topsecret'));
   await tab(p,'profile');assert.equal(await p.isChecked('#gs'),true);
@@ -187,6 +188,95 @@ test('all four meditation kinds run to the end without errors',async t=>{
   assert.deepEqual(p.errors,[]);
 });
 
+test('muscle relaxation shows precautions once, then tenses 5 s and releases 17 s for 5 minutes',async t=>{
+  const p=await open(t,{clock:true});await tab(p,'mind');await p.click('[data-calm=pmr]');
+  assert.equal(await p.$('#cmin'),null);await p.click('#xstart');assert.match(await p.textContent('#root'),/مشكلة في الظهر/);assert.equal(await info(p),null);
+  await p.click('#cok');const got=[];
+  for(const ms of[11500,1000,5000,17000]){await p.clock.runFor(ms);got.push(await p.textContent('#stext'));}
+  assert.match(got[0],/تنفس كالمعتاد/);assert.match(got[1],/اقبض/);assert.match(got[2],/^أرخِ يديك/);assert.match(got[3],/مرفقيك/);
+  await p.clock.runFor(270000);await saved(p,1);const s=await last(p);assert.deepEqual([s.type,s.activeSeconds,s.completed],['pmr',300,true]);
+  await tab(p,'meditate');await p.click('#xstart');assert.equal((await info(p)).status,'running');assert.deepEqual(p.errors,[]);
+});
+
+test('every guided session shows its level, benefit and evidence, and pre-sleep stays silent',async t=>{
+  const p=await open(t,{clock:true});await tab(p,'meditate');
+  const ids=await p.evaluate(()=>GUIDED.map(g=>g.id));assert.equal(ids.length,8);
+  for(const id of ids){await p.click(`[data-guided=${id}]`);const x=await p.textContent('#root');assert.match(x,/المستوى/);assert.match(x,/قد يفيدك/);assert.match(x,/قوة الدليل/);}
+  await p.evaluate(()=>{window.rang=0;chime=()=>{rang++;};});
+  await pick(p,'meditate',['[data-guided=presleep]'],1);await p.click('#xstart');await p.clock.runFor(61000);await saved(p,1);assert.equal(await p.evaluate(()=>rang),0);
+  await pick(p,'meditate',['[data-guided=focus]'],1);await p.click('#xstart');await p.clock.runFor(61000);await saved(p,2);assert.ok(await p.evaluate(()=>rang)>5);
+});
+
+const stored=(p,s)=>p.evaluate(s=>SMStore.data[s],s);
+test('mood: a quick entry with details is saved, shown in the trend, edited and deleted',async t=>{
+  const p=await open(t);await tab(p,'mind');await p.click('[data-quick="2"]');
+  await p.click('[data-f=anxious]');await p.click('[data-s="3"]');await p.click('[data-t=work]');await p.fill('[data-k=note]','يوم <b>طويل</b>');
+  await p.click('#msave');await p.waitForSelector('.rec');
+  const m=(await stored(p,'moods'))[0];assert.deepEqual([m.mood,m.strength,m.feelings,m.triggers,m.note],[2,3,['anxious'],['work'],'يوم <b>طويل</b>']);
+  assert.equal(await p.textContent('.rec .txt'),'يوم <b>طويل</b>');
+  assert.match(await p.textContent('#mtrend'),/سجلت 1 من 7 يوماً، والمتوسط 2 من 5/);
+  await p.click('.bar:last-child');assert.match(await p.textContent('#mbar'),/2 من 5/);
+  await p.click('[data-range="30"]');assert.equal((await p.$$('.bar')).length,30);
+  await p.click('[data-edit]');await p.click('[data-m="4"]');await p.click('#msave');await p.waitForFunction(()=>SMStore.data.moods[0].mood===4);
+  await load(p);assert.equal((await stored(p,'moods')).length,1);assert.equal((await stored(p,'moods'))[0].mood,4);
+  await tab(p,'mind');await p.click('[data-open=mood]');await p.click('[data-del]');assert.equal((await stored(p,'moods')).length,1);
+  await p.click('[data-del]');await p.waitForFunction(()=>!SMStore.data.moods.length);
+  await load(p);assert.equal((await counts(p)).moods,0);assert.deepEqual(p.errors,[]);
+});
+
+test('thought journal: a draft survives closing the app, saves both strengths and can be edited',async t=>{
+  const p=await open(t);const openIt=async()=>{await tab(p,'mind');await p.click('[data-kind=thought]');};
+  await openIt();await p.click('#esave');assert.match(await p.textContent('#notice'),/خانة واحدة/);assert.equal((await counts(p)).entries,0);
+  await p.fill('[data-k=situation]','اجتماع');await p.fill('[data-k=thought]','سأخطئ');await p.locator('[data-r=before]').fill('80');
+  await load(p);await openIt();assert.equal(await p.inputValue('[data-k=thought]'),'سأخطئ');assert.equal(await p.inputValue('[data-r=before]'),'80');
+  await p.locator('[data-r=after]').fill('45');await p.click('#esave');await p.waitForSelector('.rec');
+  const e=(await stored(p,'entries'))[0];assert.deepEqual([e.kind,e.before,e.after,e.fields.situation],['thought',80,45,'اجتماع']);
+  assert.equal(await p.evaluate(()=>localStorage.getItem('sm_drafts')),null);assert.equal(await p.inputValue('[data-k=thought]'),'');
+  await p.click('[data-edit]');await p.fill('[data-k=balanced]','قد أخطئ وأصحح');await p.click('#esave');
+  await p.waitForFunction(()=>SMStore.data.entries[0].fields.balanced);assert.equal((await counts(p)).entries,1);
+  assert.equal(await p.$('[data-r=before][value="80"]'),null);assert.deepEqual(p.errors,[]);
+});
+
+test('daily, feeling and worry pages save separately',async t=>{
+  const p=await open(t);
+  for(const[k,f]of[['daily','best'],['feel','need'],['worry','step']]){await tab(p,'mind');await p.click(`[data-kind=${k}]`);await p.fill(`[data-k=${f}]`,'نص '+k);await p.click('#esave');await p.waitForSelector('.rec');assert.equal((await p.$$('.rec')).length,1);}
+  assert.deepEqual((await stored(p,'entries')).map(e=>e.kind),['daily','feel','worry']);
+});
+
+test('writing about self-harm shows help at once, records no flag, and sends nothing',async t=>{
+  const p=await open(t);const sent=[];await tab(p,'mind');await p.click('[data-kind=feel]');p.on('request',r=>sent.push(r.url()));
+  await p.fill('[data-k=now]','أفكر في إيذاء نفسي');await p.click('#esave');await p.waitForSelector('#support');
+  assert.match(await p.textContent('#support'),/اتصل بشخص تثق به/);
+  const e=(await stored(p,'entries'))[0];assert.deepEqual(Object.keys(e).sort(),['at','fields','id','kind','updatedAt']);assert.deepEqual(sent,[]);
+  await p.click('#support button');assert.match(await p.textContent('#root'),/لا يراقبك أحد/);
+});
+
+test('activities: add, finish, rate, move an old one to today, without duplicates',async t=>{
+  const p=await open(t);
+  await p.evaluate(()=>SMStore.save('activities',{kind:'move',title:'مشي قديم',day:dayFrom(-3)}));
+  await tab(p,'mind');await p.click('[data-open=activity]');await p.click('[data-move]');await p.waitForFunction(()=>SMStore.data.activities[0].day===dayFrom(0));
+  await p.click('[data-ak=social]');await p.click('[data-idea]');await p.click('#asave');await p.waitForFunction(()=>SMStore.data.activities.length===2);
+  await p.locator('.rec',{hasText:'مشي قديم'}).locator('[data-done]').click();await p.waitForSelector('[data-felt]');await p.click('[data-felt="4"]');
+  await p.waitForFunction(()=>SMStore.data.activities[0].felt===4);assert.match(await p.textContent('#root'),/أنجزت خلال 7 أيام: 1/);
+  await load(p);const a=await stored(p,'activities');assert.equal(a.length,2);assert.equal(a.filter(x=>x.done).length,1);assert.deepEqual(p.errors,[]);
+});
+
+test('an app that already has version 1 data gets the new stores and keeps its records',async t=>{
+  const p=await open(t);await p.goto(base.replace('index.html','css/app.css'));
+  await p.evaluate(()=>new Promise((ok,no)=>{const x=indexedDB.deleteDatabase('serenmind');x.onerror=no;x.onsuccess=()=>{const r=indexedDB.open('serenmind',1);
+    r.onupgradeneeded=()=>['sessions','habitLogs','legacyProfiles','meta','snapshots'].forEach(s=>r.result.createObjectStore(s,{keyPath:'id'}));
+    r.onsuccess=()=>{const x=r.result.transaction('sessions','readwrite');x.objectStore('sessions').put({id:'keep',type:'guided',endedAt:'2026-06-02T10:00:00.000Z',activeSeconds:300});x.oncomplete=()=>{r.result.close();ok();};};};}));
+  await load(p);assert.deepEqual(await counts(p),{...NONE,sessions:1});await p.evaluate(()=>SMStore.save('moods',{mood:3}));assert.equal((await counts(p)).moods,1);
+});
+
+test('wellness records travel in a backup',async t=>{
+  const a=await open(t);
+  await a.evaluate(async()=>{await SMStore.save('moods',{mood:2,note:'س'});await SMStore.save('entries',{kind:'daily',fields:{best:'ص'}});await SMStore.save('activities',{kind:'rest',title:'ع',day:dayFrom(0)});});
+  const f=await a.evaluate(()=>SMStore.exportBackup().then(JSON.stringify)),b=await open(t);
+  await tab(b,'profile');await importFile(b,f);await b.click('#bkmerge');await b.waitForSelector('#notice:not([hidden])');
+  assert.deepEqual(await counts(b),{...NONE,moods:1,entries:1,activities:1});assert.equal((await stored(b,'entries'))[0].fields.best,'ص');
+});
+
 test('help is one tap away on every page, also during a session',async t=>{
   const p=await open(t,{clock:true});
   for(const n of['home','breathe','sounds','sleep','progress','profile']){await tab(p,n);assert.equal(await p.isVisible('#helpbtn'),true);}
@@ -226,10 +316,15 @@ test('the sleep timer fades and stops every sound, then restores the main level'
 
 test('no sideways scrolling, and main exercise controls are at least 44 px',async t=>{
   const p=await open(t);await p.setViewportSize({width:320,height:640});
-  for(const n of['home','breathe','meditate','sounds','sleep','progress','profile','help','session']){
+  for(const n of['home','breathe','meditate','mind','sounds','sleep','progress','profile','help','session']){
     if(n==='session'){await tab(p,'breathe');await p.click('#xstart');}else if(n==='help')await p.click('#helpbtn');else await tab(p,n);
     const out=await p.evaluate(()=>[...document.querySelectorAll('.nav *,#root *,.foot *')].filter(e=>{const b=e.getBoundingClientRect();return b.width&&(b.left<-1||b.right>321);}).map(e=>e.className||e.tagName));
     assert.deepEqual(out.filter(c=>c!=='orip'),[],n);
+    if(n==='mind')for(const o of['[data-open=mood]','[data-kind=thought]','[data-open=activity]']){
+      await tab(p,'mind');await p.click(o);
+      assert.deepEqual(await p.evaluate(()=>[...document.querySelectorAll('#root *')].filter(e=>{const b=e.getBoundingClientRect();return b.width&&(b.left<-1||b.right>321);}).map(e=>e.className||e.tagName)),[],o);
+      assert.equal(await p.evaluate(()=>[...document.querySelectorAll('#root button:not(.bar)')].filter(e=>e.getBoundingClientRect().height<44).length),0,o);
+    }
     if(n==='breathe'||n==='session')assert.equal(await p.evaluate(()=>[...document.querySelectorAll('#root button')].filter(e=>e.getBoundingClientRect().height<44).length),0,n);
   }
 });
@@ -251,7 +346,7 @@ test('export downloads a file that restores into an empty app',async t=>{
   assert.match(dl.suggestedFilename(),/^serenmind-backup-\d{4}-\d\d-\d\d\.json$/);
   const str=fs.readFileSync(await dl.path(),'utf8'),b=await open(t);
   await tab(b,'profile');await importFile(b,str);await b.click('#bkmerge');await b.waitForSelector('#notice:not([hidden])');
-  assert.deepEqual(await counts(b),{sessions:3,habitLogs:0,legacyProfiles:1});
+  assert.deepEqual(await counts(b),{...NONE,sessions:3,legacyProfiles:1});
   await importFile(b,str);await b.click('#bkmerge');
   await b.waitForFunction(()=>/أضفنا 0 سجل/.test(document.getElementById('notice').textContent));
   assert.equal((await counts(b)).sessions,3);

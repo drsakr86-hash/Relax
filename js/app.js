@@ -47,8 +47,10 @@ function go(p){
   else if(p==='profile')  html=pgProfile();
   else if(p==='session')  html=pgSession();
   else if(p==='help')     html=pgHelp();
+  else if(p==='mind')     html=pgMind();
   else html=pgHome();
   root.innerHTML=html;
+  root.classList.toggle('mind',p==='mind');
   root.style.animation='none';
   root.offsetHeight; // reflow
   root.style.animation='fadeup .4s ease both';
@@ -77,7 +79,7 @@ function pgHome(){
     +'</div>'
     +'<div class="card"><span class="lbl">اليوم</span>'
     +'<p style="color:var(--dim);font-size:.85rem;margin-bottom:.8rem">تدربت <b style="color:var(--primary)">'+fmtMinutes(st.todaySeconds)+'</b> دقيقة اليوم</p>'
-    +'<button class="btn btn-o" onclick="go(\'breathe\')">ابدأ تمرين تنفس</button>'
+    +'<button class="btn btn-o" onclick="go(\'breathe\')">ابدأ تمرين تنفس</button> <button class="btn btn-s" onclick="openMind(\'mood\')">سجّل مزاجك</button>'
     +'</div></div>'
     +'<div class="card"><span class="lbl">اقتراح بحسب مزاجك</span>'
     +'<div class="mrow" id="hmood">'
@@ -91,7 +93,7 @@ function suggestMood(el,m){
   document.querySelectorAll('#hmood .mbtn').forEach(function(b){b.classList.remove('on');});
   el.classList.add('on');
   var mp={
-    '😰 قلق':['قد يساعدك تنفس هادئ بلا حبس للنفس، أو ملاحظة ما حولك.','breathe','افتح التنفس'],
+    '😰 قلق':['قد يساعدك التأريض بالحواس، أو تنفس هادئ بلا حبس للنفس.','mind','افتح التهدئة'],
     '😔 حزين':['خذ وقتك. يمكنك سماع صوت هادئ، أو التواصل مع شخص تثق به.','sounds','افتح الأصوات'],
     '😐 محايد':['جلسة قصيرة لملاحظة النفس قد تناسبك.','meditate','افتح التأمل'],
     '🙂 بخير':['يمكنك تجربة تأمل الامتنان.','meditate','افتح التأمل'],
@@ -197,6 +199,7 @@ function savedLabel(btn,label){btn.textContent='✓ تم';setTimeout(function(){
 function bindPage(p){
   if(p==='breathe'||p==='meditate') bindSetup(p);
   if(p==='session') bindSession();
+  if(p==='mind') bindMind();
   if(p==='sounds') bindSounds();
   if(p==='sleep') bindSleep();
   if(p==='progress'){
@@ -231,7 +234,7 @@ function bindPage(p){
 ───────────────────────────────────── */
 document.getElementById('mainNav').addEventListener('click',function(e){
   var btn=e.target.closest('.nbtn');
-  if(btn){var p=btn.getAttribute('data-p');if(p)go(p);}
+  if(btn){var p=btn.getAttribute('data-p');if(p==='mind')openMind();else if(p)go(p);}
 });
 document.getElementById('sbargo').onclick=function(){go('session');};
 document.getElementById('sbarend').onclick=function(){engine.stop();};
