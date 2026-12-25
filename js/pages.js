@@ -93,7 +93,8 @@ function bindHome(){
 function pgMore(){
   return '<div class="card"><span class="lbl">المزيد</span>'
     +[['sounds','🎵','أصوات','مطر وبحر وغيرها، مع المزج'],['sleep','🌙','نوم','أصوات النوم والمؤقت والسجل'],['progress','📊','تقدمي','العادات والأهداف والجلسات'],['profile','👤','ملفي','الأهداف والنسخ الاحتياطي'],['help','🤝','أحتاج مساعدة','إن كنت تمر بوقت صعب']]
-      .map(function(x){return '<button class="tool" data-to="'+x[0]+'"><span class="sicon">'+x[1]+'</span><span><b>'+x[2]+'</b><small>'+x[3]+'</small></span></button>';}).join('')+'</div>';
+      .map(function(x){return '<button class="tool" data-to="'+x[0]+'"><span class="sicon">'+x[1]+'</span><span><b>'+x[2]+'</b><small>'+x[3]+'</small></span></button>';}).join('')+installHtml()+'</div>'
+    +'<p class="hint tc">'+(navigator.serviceWorker&&navigator.serviceWorker.controller?'التطبيق محفوظ على هاتفك ويعمل دون إنترنت.':'سيعمل التطبيق دون إنترنت بعد أن يكتمل حفظه على هاتفك.')+'</p>';
 }
 
 /* ── Progress and habits ── */

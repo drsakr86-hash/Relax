@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path');
 const {chromium}=require('playwright');
 const M=require('../js/model.js');
-const ROOT=path.join(__dirname,'..'),TYPES={'.html':'text/html','.js':'text/javascript','.css':'text/css'};
+const ROOT=path.join(__dirname,'..'),TYPES={'.html':'text/html','.js':'text/javascript','.css':'text/css','.woff2':'font/woff2','.png':'image/png','.svg':'image/svg+xml','.webmanifest':'application/manifest+json'};
 const iso='2026-06-02T10:00:00.000Z';
 const NONE={sessions:0,habitLogs:0,legacyProfiles:0,moods:0,entries:0,activities:0,habits:0,mixes:0,sleep:0};
 let server,browser,base;
@@ -24,8 +24,8 @@ const legacyUser=(n,extra={})=>JSON.stringify({totalMinutes:n*10,sessionsCount:n
   moodHistory:Array.from({length:n},()=>({date:iso,before:3,after:4,minutes:10})),
   goals:{stress:true,sleep:false,focus:false},habits:{morning:true,evening:false},...extra});
 
-async function open(t,{ls={},clock=false,init}={}){
-  const ctx=await browser.newContext({viewport:{width:360,height:740},isMobile:true,hasTouch:true,acceptDownloads:true});
+async function open(t,{ls={},clock=false,init,offline=false}={}){
+  const ctx=await browser.newContext({viewport:{width:360,height:740},isMobile:true,hasTouch:true,acceptDownloads:true,serviceWorkers:offline?'allow':'block'});
   t.after(()=>ctx.close());
   await ctx.route('**/*',r=>r.request().url().startsWith('http://localhost')?r.continue():r.abort());
   const p=await ctx.newPage();p.errors=[];p.on('pageerror',e=>p.errors.push(e.message));p.setDefaultTimeout(8000);

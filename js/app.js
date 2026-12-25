@@ -98,6 +98,7 @@ function bindPage(p){
   if(p==='breathe'||p==='meditate') bindSetup(p);
   if(p==='session') bindSession();
   if(p==='mind') bindMind();
+  if(p==='more') bindInstall();
   if(p==='sounds') bindSounds();
   if(p==='sleep') bindSleep();
   if(p==='progress') bindProgress();
@@ -138,4 +139,4 @@ history.replaceState(null,''); // a reload starts a new trail for the back butto
 SMStore.init(storageProblem).then(recoverSession).then(startMigration).catch(function(){
   notice('تعذر فتح مخزن البيانات. يمكنك استخدام التمارين، لكن لن يُحفظ أي تقدم الآن.',true);
   go('home');
-});
+}).then(startOffline);
