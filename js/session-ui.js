@@ -301,13 +301,14 @@ function holdScreen(on){
   if(wake){wake.then(function(w){if(w)w.release();}).catch(function(){});wake=null;}
   if(on&&navigator.wakeLock)wake=navigator.wakeLock.request('screen').catch(function(){return null;});
 }
+// Drawn on every second screen refresh: smooth enough for slow scenes, at half the work.
 function drawScene(){
   cancelAnimationFrame(visRaf);
   var c=document.getElementById('vcan'),i=engine.info();
   if(!c||!SV)return;
   var ctx=c.getContext('2d'),draw={beach:dBeach,forest:dForest,mountain:dMtn,cosmos:dCosmos}[SV.scene];
-  visT+=.008;ctx.clearRect(0,0,c.width,c.height);draw(ctx,c.width,c.height);
-  if(i&&i.status==='running'&&!CALM.matches)visRaf=requestAnimationFrame(drawScene);
+  visT+=.016;ctx.clearRect(0,0,c.width,c.height);draw(ctx,c.width,c.height);
+  if(i&&i.status==='running'&&!CALM.matches)visRaf=requestAnimationFrame(function(){visRaf=requestAnimationFrame(drawScene);});
 }
 document.addEventListener('visibilitychange',function(){if(document.hidden)engine.pause('hidden');});
 

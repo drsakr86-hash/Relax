@@ -466,3 +466,48 @@ test('every suggestion button leads to a real page',async t=>{
   });
   assert.deepEqual(bad,[]);assert.deepEqual(p.errors,[]);
 });
+
+test('a hostile backup shows as plain text and runs nothing',async t=>{
+  const p=await open(t),x='"><img src=x onerror=window.PWN=1><script>window.PWN=1</script>',day=await p.evaluate(()=>dayFrom(0)),now=new Date().toISOString();
+  const raw={settings:{favorites:[x,'g:'+x],routines:{morning:[x],evening:[x]}},
+    sessions:[{id:x,type:'guided',title:x,endedAt:now,updatedAt:now,activeSeconds:90,completed:true}],habitLogs:[{id:day,done:[x]}],legacyProfiles:[],
+    moods:[{id:x,at:now,mood:2,note:x,feelings:[x],triggers:[x]}],entries:[{id:x,at:now,kind:'daily',fields:{best:x}}],
+    activities:[{id:x,title:x,kind:'enjoy',day,done:false,createdAt:now}],habits:[{id:x,name:x}],mixes:[{id:x,name:x,sounds:{rain:.5}}],sleep:[{id:day,bed:'23:00',wake:'07:00',note:x}]};
+  await tab(p,'profile');await importFile(p,JSON.stringify(M.makeBackup(raw)));await p.click('#bkrep');await p.click('#bkok');await p.waitForFunction(()=>SMStore.data.sleep.length===1);
+  for(const s of['moods','entries','activities','habits','mixes','sleep','sessions'])assert.equal((await store(p,s)).length,1,s);
+  for(const v of['home','progress','sounds','sleep','mind:mood','mind:daily','mind:activity','profile']){
+    await p.evaluate(v=>openTarget(v),v);
+    assert.equal(await p.locator('#root img,#root script').count(),0,v);
+    if(!['profile','home'].includes(v))assert.ok((await p.textContent('#root')).includes('<img'),v+' shows the text');
+  }
+  assert.equal(await p.evaluate(()=>window.PWN),undefined);assert.deepEqual(p.errors,[]);
+});
+
+test('the page may not run added code or send data out',async t=>{
+  const p=await open(t);
+  const r=await p.evaluate(async()=>{
+    const blocked=[];document.addEventListener('securitypolicyviolation',e=>blocked.push(e.effectiveDirective));
+    const s=document.createElement('script');s.textContent='window.PWN=1';document.body.append(s);
+    const d=document.createElement('div');d.innerHTML='<img src="https://example.com/x.png">';document.body.append(d);
+    const sent=await fetch('https://example.com/').then(()=>true,()=>false);
+    await new Promise(r=>setTimeout(r,200));return {blocked,sent,pwn:window.PWN};
+  });
+  assert.equal(r.pwn,undefined);assert.equal(r.sent,false);
+  for(const d of['script-src-elem','img-src','connect-src'])assert.ok(r.blocked.includes(d),d+' in '+r.blocked);
+});
+
+test('years of data: pages stay quick on a slow processor',async t=>{
+  const p=await open(t);
+  const day=86400000,at=i=>new Date(Date.now()-i*day/3).toISOString();
+  const raw={settings:{},legacyProfiles:[],habits:[],mixes:[],
+    sessions:Array.from({length:6000},(_,i)=>({id:'s'+i,type:i%2?'breathing':'guided',title:'جلسة',endedAt:at(i),updatedAt:at(i),activeSeconds:300,completed:true})),
+    moods:Array.from({length:6000},(_,i)=>({id:'m'+i,at:at(i),mood:1+i%5,note:'ملاحظة '+i,feelings:['calm'],triggers:['work']})),
+    entries:Array.from({length:2000},(_,i)=>({id:'e'+i,at:at(i),kind:'daily',fields:{best:'نص '.repeat(100)}})),activities:[],
+    habitLogs:Array.from({length:2000},(_,i)=>({id:M.dayKey(new Date(Date.now()-i*day)),morning:true,done:[]})),
+    sleep:Array.from({length:2000},(_,i)=>({id:M.dayKey(new Date(Date.now()-i*day)),bed:'23:00',wake:'07:00'}))};
+  await tab(p,'profile');await importFile(p,JSON.stringify(M.makeBackup(raw)));await p.click('#bkmerge');await p.waitForFunction(()=>SMStore.data.moods.length===6000,null,{timeout:30000});
+  const cdp=await p.context().newCDPSession(p);await cdp.send('Emulation.setCPUThrottlingRate',{rate:4});
+  const ms=await p.evaluate(()=>Object.fromEntries(['home','progress','sleep','mind:mood','mind:daily'].map(v=>{const t=performance.now();openTarget(v);document.body.offsetHeight;return [v,Math.round(performance.now()-t)];})));
+  t.diagnostic('ms at 4x slower: '+JSON.stringify(ms));
+  for(const v in ms)assert.ok(ms[v]<700,v+' took '+ms[v]+' ms');
+});
