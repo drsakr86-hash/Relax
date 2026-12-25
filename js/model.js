@@ -42,7 +42,7 @@
     var ended=isoOrNull(r.endedAt);
     if(!ended||SESSION_TYPES.indexOf(r.type)<0)return null;
     var out={id:r.id,type:r.type,endedAt:ended,updatedAt:isoOrNull(r.updatedAt)||ended,
-      moodBefore:moodOrNull(r.moodBefore),moodAfter:moodOrNull(r.moodAfter)};
+      completed:r.completed!==false,moodBefore:moodOrNull(r.moodBefore),moodAfter:moodOrNull(r.moodAfter)};
     if(r.legacy===true){
       // The old app stored the advertised length, never the real one.
       if(!finite(r.declaredMinutes,0,MAX_SESSION_SECONDS/60))return null;
@@ -72,11 +72,14 @@
       updatedAt:isoOrNull(r.updatedAt)||new Date(0).toISOString()};
   }
   function defaultSettings(){
-    return {schemaVersion:SCHEMA_VERSION,goals:{stress:false,sleep:false,focus:false}};
+    return {schemaVersion:SCHEMA_VERSION,goals:{stress:false,sleep:false,focus:false},
+      cues:{chime:true,vibrate:true,voice:false},cautionsRead:{box:false,'478':false}};
   }
   function cleanSettings(r){
     var out=defaultSettings();
-    if(isObj(r)&&isObj(r.goals))Object.keys(out.goals).forEach(function(k){out.goals[k]=r.goals[k]===true;});
+    if(isObj(r))['goals','cues','cautionsRead'].forEach(function(g){
+      if(isObj(r[g]))Object.keys(out[g]).forEach(function(k){if(typeof r[g][k]==='boolean')out[g][k]=r[g][k];});
+    });
     return out;
   }
   // Every IndexedDB store that holds user data. A new store is added here and in store.js upgrades.
@@ -188,9 +191,11 @@
     var today=dayKey(now),out={activeSeconds:0,todaySeconds:0,sessions:0,legacyMinutes:0,legacySessions:0,streak:0};
     var days=new Set();
     data.sessions.forEach(function(s){
-      days.add(dayKey(s.endedAt));
+      if(s.completed)days.add(dayKey(s.endedAt));
       if(s.legacy)return;
-      out.sessions++;out.activeSeconds+=s.activeSeconds;
+      // Time really spent always counts; only finished sessions count as sessions.
+      if(s.completed)out.sessions++;
+      out.activeSeconds+=s.activeSeconds;
       if(dayKey(s.endedAt)===today)out.todaySeconds+=s.activeSeconds;
     });
     // The old totals are kept exactly as the old app showed them.

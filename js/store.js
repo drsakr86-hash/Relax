@@ -4,7 +4,7 @@
 (function(root){
   'use strict';
   var M=root.SMModel;
-  var DB_NAME='serenmind',DB_VERSION=1,SETTINGS_KEY='sm_settings';
+  var DB_NAME='serenmind',DB_VERSION=1,SETTINGS_KEY='sm_settings',ACTIVE_KEY='sm_active';
   var STORES=Object.keys(M.CLEANERS);
   var db=null,onProblem=function(){};
   var data={settings:M.defaultSettings(),sessions:[],habitLogs:[],legacyProfiles:[]};
@@ -74,8 +74,9 @@
     localStorage.setItem(SETTINGS_KEY,JSON.stringify(s)); // throws when storage is full
     data.settings=s;
   }
-  function saveGoals(goals){
-    try{writeSettings(M.cleanSettings({goals:goals}));return Promise.resolve();}
+  // patch: only the groups that change, for example {goals:{...}}.
+  function saveSettings(patch){
+    try{writeSettings(M.cleanSettings(Object.assign({},data.settings,patch)));return Promise.resolve();}
     catch(e){return Promise.reject(e);}
   }
 
@@ -90,7 +91,16 @@
   }
   function addSession(s){
     var now=new Date().toISOString();
-    return put('sessions',Object.assign({},s,{id:newId(),legacy:false,endedAt:s.endedAt||now,updatedAt:now}));
+    return put('sessions',Object.assign({},s,{id:s.id||newId(),legacy:false,endedAt:s.endedAt||now,updatedAt:now}));
+  }
+  // The running session, kept outside IndexedDB because it must be written before Android closes the page.
+  function keepActive(s){try{localStorage.setItem(ACTIVE_KEY,JSON.stringify(s));}catch(e){}}
+  function dropActive(){try{localStorage.removeItem(ACTIVE_KEY);}catch(e){}}
+  function readActive(){
+    try{
+      var a=JSON.parse(localStorage.getItem(ACTIVE_KEY));
+      return a&&M.CLEANERS.sessions(Object.assign({},a,{completed:false,legacy:false,endedAt:new Date().toISOString()}));
+    }catch(e){return null;}
   }
   function setMoodAfter(id,mood){
     var s=data.sessions.find(function(r){return r.id===id;});
@@ -224,7 +234,8 @@
     });
   }
 
-  root.SMStore={data:data,init:init,addSession:addSession,setMoodAfter:setMoodAfter,saveGoals:saveGoals,
+  root.SMStore={data:data,init:init,addSession:addSession,setMoodAfter:setMoodAfter,saveSettings:saveSettings,newId:newId,
+    keepActive:keepActive,readActive:readActive,dropActive:dropActive,
     saveHabits:saveHabits,habitsToday:habitsToday,pendingLegacy:pendingLegacy,availableLegacy:availableLegacy,importLegacy:importLegacy,markLegacy:markLegacy,
     exportBackup:exportBackup,mergeBackup:mergeBackup,replaceWithBackup:replaceWithBackup,
     getSnapshot:getSnapshot,restoreSnapshot:restoreSnapshot};

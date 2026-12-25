@@ -71,6 +71,17 @@ test('merge: adds new, takes newer, keeps newer local copy',()=>{
   assert.deepEqual([p.add.map(r=>r.id),p.update.map(r=>r.id),p.same,p.kept],[['new'],['old'],1,1]);
 });
 
+test('stats: an unfinished session adds its time but no session and no streak day',()=>{
+  const now=new Date(2026,5,10,9);
+  const s=M.stats({legacyProfiles:[],sessions:[ses('1',{completed:false,activeSeconds:90,endedAt:now.toISOString()})]},now);
+  assert.deepEqual([s.activeSeconds,s.sessions,s.streak],[90,0,0]);
+});
+
+test('settings: unknown keys and wrong types fall back to defaults',()=>{
+  const s=M.cleanSettings({cues:{chime:false,voice:'yes',x:1},cautionsRead:{'478':true},goals:null});
+  assert.deepEqual(s.cues,{chime:false,vibrate:true,voice:false});assert.deepEqual(s.cautionsRead,{box:false,'478':true});
+});
+
 test('stats: legacy minutes stay separate and streak ends after a missed day',()=>{
   const now=new Date(2026,5,10,9);
   const data={legacyProfiles:[{totalMinutes:100,sessionsCount:9}],sessions:[
